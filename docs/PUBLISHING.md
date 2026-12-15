@@ -83,7 +83,7 @@ gh api --method PATCH repos/OWNER/yinliu-music -f 'security_and_analysis[secret_
 1. 最后核对私有仓库测试/审计门禁；确认没有真实密钥、隐私数据或带个人路径的日志。
 2. Settings → General → Danger Zone → **Change repository visibility → Make public**，按 GitHub 要求确认仓库名。
 3. 立即复查 Code security：Dependabot alerts、Secret scanning、Push protection 都为启用；检查默认分支保护/标签保护（禁止随意覆盖 Release tag）。
-4. 在 **Releases → Draft a new release** 创建 `v1.0.0` 标签；正文列功能、验证环境、已知限制、安装说明与升级签名指纹。先保存草稿，不上传调试签名/未核验包。
+4. 在 **Releases → Draft a new release** 创建当前版本标签（如 `v1.1.0`）；正文列功能、验证环境、已知限制、安装说明与升级签名指纹。先保存草稿，不上传调试签名/未核验包。
 5. 上传最终 Release APK、对应源码（GitHub 自动的 tag archive 即可）与 `SHA256SUMS.txt`；下载附件重新计算校验和，与本地一致后发布。`app-debug.apk` 仅作调试验收产物，不作为正式安全分发包。
 6. 发布后从干净目录克隆公开仓库，按 README 重新构建/测试，核对 `git log`、许可证、SECURITY.md 及 Release 校验和。发现问题先下架资产/私密处理，不在公开 Issue 贴敏感日志。
 
@@ -96,4 +96,5 @@ gh api --method PATCH repos/OWNER/yinliu-music -f 'security_and_analysis[secret_
 - **GitHub 平台状态（已通过 API 回读）**：Secret scanning、Push protection、Dependabot security updates 与 Private vulnerability reporting 为 enabled；依赖漏洞告警已启用，自动安全修复处于启用且未暂停。Secret scanning 的非提供商模式与有效性检查仍为 disabled，启用请求未使这两项生效，不将它们计为已开启。
 - **自动依赖 PR**：开启依赖告警与安全更新后，Dependabot 自动创建了 4 个更新 PR（Actions 的三个依赖及 Hilt compiler），均保持未合并；它们不是本次人工发布内容，合并前需独立审阅和测试。
 - **尚未执行**：本次直接创建公开仓库并推送源码，未上传 GitHub Release 资产、未创建 `v1.0.0` Release、未合并 Dependabot PR，也未启用分支保护或执行干净目录云克隆重建。云端 Actions 结果以仓库 [Android CI](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml) 的 `main` 最新运行状态为准；本机 Wrapper 下载失败，本地验证实际使用同版 Gradle 8.9。
+- **2026-12-15 UI 适配增量**：发布 `v1.1.0` 源码与签名包 `YinLiu-v1.1.0-release.apk`（SHA-256 `8442d2f5d185b917cc1d760c580642280d3e92ca866c17914da3bdb0ccf5db06`），沿用同一把发布密钥；完整性与模拟器验收见 [`QA_REPORT.md`](QA_REPORT.md)。v1.0.0 为历史版本，签名身份保持不变以支持覆盖升级。
 - 不要把本地 `.git`、`qa-evidence/`、`app/build/` 或外部 `yinliu-signing/` 打入源码分发；知识产权与第三方许可核对仍建议在正式二进制发布前复核。

@@ -20,7 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -144,10 +144,34 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
     val isActive = activePlaylistId == playlistId
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回歌单列表") }
-            Text("歌单详情", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = { showRename = true }) { Icon(Icons.Rounded.Edit, contentDescription = "重命名歌单") }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // 带文字的实心按钮：不仅在深色背景上可读，也明确告诉用户这里是退出当前歌单的入口。
+            FilledTonalButton(
+                onClick = onBack,
+                shape = RoundedCornerShape(12.dp),
+                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                    containerColor = androidx.compose.ui.graphics.lerp(Panel, Color.White, 0.06f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回歌单列表", modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("返回", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            }
+            Text(
+                "歌单详情",
+                Modifier.weight(1f).padding(horizontal = 8.dp),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            IconButton(onClick = { showRename = true }) {
+                Icon(Icons.Rounded.Edit, contentDescription = "重命名歌单", tint = MaterialTheme.colorScheme.onSurface)
+            }
             IconButton(onClick = { showDelete = true }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除歌单", tint = MaterialTheme.colorScheme.error) }
         }
         if (summary == null) {
@@ -167,10 +191,10 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { queue.firstOrNull()?.let { vm.playOccurrence(playlistId, it.id) } }, enabled = queue.isNotEmpty(), shape = RoundedCornerShape(13.dp), colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1B2A60))) {
+                    Button(onClick = { queue.firstOrNull()?.let { vm.playOccurrence(playlistId, it.id) } }, enabled = queue.isNotEmpty(), modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1B2A60))) {
                         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(19.dp)); Spacer(Modifier.width(4.dp)); Text("播放全部", fontWeight = FontWeight.Bold)
                     }
-                    FilledTonalButton(onClick = { showAdd = true }, shape = RoundedCornerShape(13.dp), colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White)) {
+                    FilledTonalButton(onClick = { showAdd = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White)) {
                         Icon(Icons.Rounded.PlaylistAdd, null, Modifier.size(19.dp)); Spacer(Modifier.width(4.dp)); Text("添加歌曲")
                     }
                 }

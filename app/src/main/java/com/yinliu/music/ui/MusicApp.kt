@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -146,15 +149,29 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
     var editTargetUri by remember { mutableStateOf<String?>(null) }
     var showClearHistory by remember { mutableStateOf(false) }
 
+    // 播放页、歌单详情是本地的两层页面；系统返回键/手势先逐层收起，而不是直接退出应用。
+    BackHandler(enabled = showPlayer || selectedPlaylistId != null) {
+        if (showPlayer) showPlayer = false else selectedPlaylistId = null
+    }
+
     Box(Modifier.fillMaxSize().background(Ink)) {
         Scaffold(
             containerColor = Color.Transparent,
+            // 透明容器不会自动推导出内容色；不显式提供时 Material 会回退到黑色文字与图标。
+            contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                Column {
+                // navigationBarsPadding 只在这里消费一次，让背景一直铺到系统导航栏后方。
+                // 否则三键导航栏会露出浅色底，或反过来盖住迷你播放器最后一行信息。
+                val bottomBarColor = when {
+                    selectedPlaylistId == null -> DeepNavy
+                    currentRow != null -> PanelElevated
+                    else -> Ink
+                }
+                Column(Modifier.fillMaxWidth().background(bottomBarColor).navigationBarsPadding()) {
                     if (currentRow != null) MiniPlayer(currentRow, player, onOpen = { showPlayer = true })
                     if (selectedPlaylistId == null) {
-                        NavigationBar(containerColor = DeepNavy, tonalElevation = 0.dp) {
+                        NavigationBar(containerColor = DeepNavy, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
                             val items = listOf("首页" to Icons.Rounded.Home, "歌单" to Icons.AutoMirrored.Rounded.PlaylistPlay, "曲库" to Icons.Rounded.LibraryMusic, "历史" to Icons.Rounded.History)
                             items.forEachIndexed { index, (label, icon) ->
                                 NavigationBarItem(

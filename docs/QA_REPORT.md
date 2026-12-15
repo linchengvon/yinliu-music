@@ -1,12 +1,43 @@
-# 音流 v1.0.0 验收报告
+# 音流验收报告
 
 验收日期：2026-12-15（Asia/Shanghai）。目标是本地离线 MP3 播放器，不涉及服务器或在线音源。本文只记录实际执行过的检查，并把未覆盖的硬件/边界单列。
 
-## 1. 最终交付物
+## v1.1.0 界面适配增量验收
+
+### 交付物与同源构建
 
 | 项目 | 实测值 |
 | --- | --- |
-| 最终 Release | `app-release.apk`，复制交付名 `YinLiu-v1.0.0-release.apk` |
+| 签名 Release | `YinLiu-v1.1.0-release.apk`，14,571,833 字节，构建时间 2026-12-15 13:55:04 |
+| SHA-256 | `8442d2f5d185b917cc1d760c580642280d3e92ca866c17914da3bdb0ccf5db06` |
+| 包名 / 版本 | `com.yinliu.music` / 1.1.0（versionCode 2） |
+| 签名与对齐 | v2 签名通过，证书仍为 `718a…4a2a`；`zipalign -P 16 -c -v 4` 通过 |
+| 构建回归 | `testDebugUnitTest` 6 tests / 0 failures / 0 errors；`lintDebug` 0 errors / 7 warnings；`assembleRelease` 成功 |
+
+### 问题、修复与定向验证
+
+用户提供的实体 iQOO 15T 截图中，歌单详情的返回箭头、标题、编辑图标与分区标题发黑难辨，底部浅色系统导航栏遮挡迷你播放器，队列操作按钮挤压歌曲信息。本机以 Android 12 x86_64 AVD（`emulator-5554`）进行定向复现；`wm size 1280x2816` 被模拟器显示硬件限制为 1280×2560，`wm density 480`，实际可用窗口约 427×853 dp，比目标截图更矮，不能替代实体机验收。
+
+| 范围 | 实际观测 |
+| --- | --- |
+| 可读性根因 | 旧版透明 `Scaffold` 没有提供 `contentColor`，文字回退为黑色；旧截图连首页“最近加入”等未设颜色的文字也发黑。修复为显式 `onBackground`，并固定标题、编辑、返回按钮的前景色。`release-home.png`、`release-detail-clean.png` 显示相关文字恢复为白色或主题强调色。 |
+| 返回入口 | 详情页改为带箭头与“返回”文字的深色实心按钮，重命名/删除保留独立图标。实测点击该按钮与系统返回键；系统返回先收起播放页，再退出详情，之后才离开应用。 |
+| 系统栏 | Activity 的 status/navigation 均配置透明深色样式、关闭浅色系统栏图标与导航栏对比度蒙层；根底部栏统一消费一次 `navigationBarsPadding()` 并使用不透明底色。受 AVD 显示方式限制，本机截图没有出现可对照的原生三键导航图标，因此“白色系统栏消失”的结论依据窗口配置与布局代码，仍需在实体 iQOO 15T 上目视确认。 |
+| 窄屏队列 | 427 dp 窗口下图 `release-detail-clean.png`：4 行均完整显示序号、封面、标题、歌手、时长、`⋮` 与拖柄，无横向裁切。调试候选 `fixed-menu.png` 验证 `⋮` 下拉菜单三项清晰；点“在下一行插入副本”后由 4 项变为 5 项。 |
+| 宽屏与字体 | 640 dp 宽窗口 `expanded-detail.png` 恢复每行三个直显快捷图标。目标窄屏 130% 字体 `font130-detail.png`、`font130-player-open.png`：标题、按钮、队列卡片、播放页控制均可见，行高随字号增加；在 5 项队列上以真实触摸事件把 Tide 从第 4 项长按拖到第 1 项，UIA 顺序和当前项高亮正确。 |
+| 最终签名包 | 在同一 AVD 先安装旧 v1.0.0，再 `adb install -r` 新 v1.1.0 成功；`dumpsys package` 回读 versionCode 2 / versionName 1.1.0。启动后首页、歌单详情、添加歌曲、重复项显示正常；最终 Release 复验主界面和渲染，未重跑所有早期调试候选的边角交互。 |
+
+产物：Release 与交付副本 SHA-256 一致；应用界面截图保存在工作区 `ui-check/`（本地验收材料，不纳入版本库）。实体 iQOO 15T 的厂商系统栏样式、物理屏幕圆角/挖孔和 3 个系统导航按钮未在本机直接观察。
+
+---
+
+以下为 v1.0.0 初版完整验收记录，保留作为行为语义与边界的历史依据。
+
+## v1.0.0 最终交付物
+
+| 项目 | 实测值 |
+| --- | --- |
+| 历史 Release | `app-release.apk`，复制交付名 `YinLiu-v1.0.0-release.apk` |
 | 大小 / 构建时间 | 14,571,833 字节 / 2026-12-15 11:42:13 |
 | SHA-256 | `590CD421EE10D9C8E1F0CF7CBA6DC0F0BD6947D8E3F5C2477FAC9AF8451CD73E` |
 | 包名 / 版本 | `com.yinliu.music` / 1.0.0（versionCode 1） |
@@ -14,7 +45,7 @@
 | 签名与对齐 | `apksigner verify` v2 通过；`zipalign -c -P 16 -v 4` 通过 |
 | 可调试性 | release 非 debuggable；设备上 `run-as com.yinliu.music` 被系统拒绝 |
 
-同源构建验证：`testDebugUnitTest` 6 个测试、0 failures、0 errors；`lintDebug` 0 errors、7 warnings；`assembleDebug` 与签名 `assembleRelease` 成功。本机用已安装的 Gradle 8.9 + JDK 21.0.7 执行，等价于 Wrapper 任务。
+历史同源构建验证：`testDebugUnitTest` 6 个测试、0 failures、0 errors；`lintDebug` 0 errors、7 warnings；`assembleDebug` 与签名 `assembleRelease` 成功。本机用已安装的 Gradle 8.9 + JDK 21.0.7 执行，等价于 Wrapper 任务。
 
 ## 2. 环境与方法
 
