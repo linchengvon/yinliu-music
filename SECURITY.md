@@ -4,7 +4,7 @@
 
 当前安全维护版本为 `1.0.x`。这是纯离线本地音乐播放器；安全问题主要涉及本地文件解析、标签写回、导出组件与依赖供应链。
 
-请通过 GitHub 仓库的 **Security → Report a vulnerability**（私密漏洞报告 / Security Advisory）提交，不要先公开 Issue。报告请包含受影响版本/提交、Android 版本、复现步骤、最小输入样本或日志；请勿附带真实个人信息或未脱敏的完整媒体库。维护者会在确认后协调修复与披露。仓库未公开前，请通过所有者已有的私密渠道联系。
+请通过 [GitHub 仓库](https://github.com/linchengvon/yinliu-music)的 **Security → Report a vulnerability**（私密漏洞报告 / Security Advisory）提交，不要先公开 Issue。报告请包含受影响版本/提交、Android 版本、复现步骤、最小输入样本或日志；请勿附带真实个人信息或未脱敏的完整媒体库。维护者会在确认后协调修复与披露。
 
 ## 隐私与网络边界
 

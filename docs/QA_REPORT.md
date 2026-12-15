@@ -50,6 +50,6 @@
 - **随机排列**：恢复随机开关、当前项和暂停位置；不承诺跨进程复用同一随机种子或排列。每次新进程由 Media3 形成新序列。
 - **实体硬件**：MuMu 上验证了 MediaSession 元数据、传输动作、前台通知和真实解码推进；没有实体蓝牙耳机、车载主机或方向盘控制，未做声学输出采集或真实 A2DP 路由验收。
 - **存储边界**：重点验证 MuMu 的 MediaStore 共享 MP3 写回、授权和物理 ID3 校验；其他厂商 / Android 版本、只读文档提供者、非主存储 SAF 目录、批量坏文件与超长时压力测试未覆盖。Android 7–8 的真机兼容性以 minSdk 26 与构建配置声明，不是本机实测结论。
-- **源码发布**：安全审计和增量复核通过；本环境没有 GitHub 登录凭据，因此没有声称已创建远端、上传 Release 或开启 GitHub 平台的 Dependabot/Secret scanning。操作步骤见 [`PUBLISHING.md`](PUBLISHING.md)。
+- **源码发布**：安全审计和增量复核通过；初版交付后已授权 GitHub 账号并发布到 [linchengvon/yinliu-music](https://github.com/linchengvon/yinliu-music)。平台扫描、分支保护和云构建状态以 [`PUBLISHING.md`](PUBLISHING.md) 的执行记录为准；GitHub Release 资产不在本轮操作范围。
 
 原始截图、UI XML、会话快照、logcat、数据库与 MP3 副本位于本机 `qa-evidence/`（忽略目录，含设备日志，不随源码分发）。

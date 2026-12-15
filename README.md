@@ -1,5 +1,9 @@
 # 音流 YINLIU
 
+[![Android CI](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml)
+
+公开源码仓库：[linchengvon/yinliu-music](https://github.com/linchengvon/yinliu-music)
+
 > 本地音乐，离线自由。一个不申请网络权限的 Android 本地音乐播放器：Jetpack Compose + Material 3、Media3/ExoPlayer、MediaSessionService、Room 与 Hilt。
 
 **音流**为本地 MP3 而设计。它不登录、不联网、不含在线音源、统计或广告；封面与播放页氛围均来自本地文件或 Compose 渐变。

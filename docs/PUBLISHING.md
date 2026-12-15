@@ -92,5 +92,8 @@ gh api --method PATCH repos/OWNER/yinliu-music -f 'security_and_analysis[secret_
 本次实际状态（2026-12-15）：
 
 - **已完成**：签名 Release 构建及 v2 校验、JUnit/Lint、MuMu 最终候选实测、源码安全与发布卫生检查、本地 Git 提交。最终 APK SHA-256 为 `590CD421EE10D9C8E1F0CF7CBA6DC0F0BD6947D8E3F5C2477FAC9AF8451CD73E`。
-- **尚未执行**：本环境没有 GitHub 登录凭据，未创建远端、未推送、未上传 Release 资产、未实际切换仓库公开，也未在 GitHub 平台开启 Dependabot alerts / Secret scanning / Push protection。三个工作流 Action 已固定经官方标签接口核验的完整 SHA，但未在 GitHub 云端运行过；本机 Wrapper 下载失败，实际使用同版 Gradle 8.9 验证。
-- 仓库所有者完成认证后，按第 3–5 节先私有推送并在平台核对安全开关，再公开；不要把本地 `.git`、`qa-evidence/`、`app/build/` 或外部 `yinliu-signing/` 打入源码分发。
+- **GitHub 已绑定并推送**：仓库所有者现场完成邮箱身份确认与 Git Credential Manager 浏览器授权，登录账号为 `linchengvon`。已创建公开仓库 [linchengvon/yinliu-music](https://github.com/linchengvon/yinliu-music)，`origin` 指向 `https://github.com/linchengvon/yinliu-music.git`，`main` 跟踪 `origin/main`。首次推送提交为 `3182b069ac684c76dcb624f875d19ffe1ff7dae4`；远端递归树核对为 78 项，不含签名材料、APK、日志或验收证据。
+- **GitHub 平台状态（已通过 API 回读）**：Secret scanning、Push protection、Dependabot security updates 与 Private vulnerability reporting 为 enabled；依赖漏洞告警已启用，自动安全修复处于启用且未暂停。Secret scanning 的非提供商模式与有效性检查仍为 disabled，启用请求未使这两项生效，不将它们计为已开启。
+- **自动依赖 PR**：开启依赖告警与安全更新后，Dependabot 自动创建了 4 个更新 PR（Actions 的三个依赖及 Hilt compiler），均保持未合并；它们不是本次人工发布内容，合并前需独立审阅和测试。
+- **尚未执行**：本次直接创建公开仓库并推送源码，未上传 GitHub Release 资产、未创建 `v1.0.0` Release、未合并 Dependabot PR，也未启用分支保护或执行干净目录云克隆重建。云端 Actions 结果以仓库 [Android CI](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml) 的 `main` 最新运行状态为准；本机 Wrapper 下载失败，本地验证实际使用同版 Gradle 8.9。
+- 不要把本地 `.git`、`qa-evidence/`、`app/build/` 或外部 `yinliu-signing/` 打入源码分发；知识产权与第三方许可核对仍建议在正式二进制发布前复核。
