@@ -1,0 +1,1 @@
+-keep class com.mpatric.mp3agic.** { *; }
