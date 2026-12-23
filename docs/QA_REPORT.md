@@ -5,7 +5,7 @@
 
 ## 1. 1.4.0 本地验收与交付记录
 
-以下是实际本地门禁和签名包结果。远端 `main` 的 GitHub Actions 运行结果以对应 push 的 Actions 页面与日志为准；实体手机、厂商系统 UI、真实第三方 AI 服务和真实用户音频质量不在本次直接验收范围。
+以下是实际本地门禁、CI 和签名包结果。实体手机、厂商系统 UI、真实第三方 AI 服务和真实用户音频质量不在本次直接验收范围。
 
 | 项目 | 1.4.0 实测结果 |
 | --- | --- |
@@ -13,10 +13,12 @@
 | 私有完整签名 APK | `xinle-full-1.4.0.apk`，15,624,509 字节，SHA-256 `29a06391d813f9be08d9ba14341f095546ee7608d517fca08e9b8d389f11a0f1`；仅随私有仓库受控发布，不进入公开资产 |
 | 签名与对齐 | 两包 APK Signature Scheme v2 验证通过，`zipalign -P 16 -c -v 4` 成功；同一既有发布证书 SHA-256 `718a5b2bc747176837add5641379be7f1d2f2bac77a8db6bfca2a95b98694a2a`，密钥不在仓库 |
 | 包标识 | 公开 `com.yinliu.music.public` / `1.4.0-public`，完整 `com.yinliu.music` / `1.4.0-full`；均 `versionCode 5`、`minSdk 26`、`targetSdk 35`，应用标签“心乐” |
-| 自动化单测 | Gradle 8.9 / JDK 21 编译至 Java 17：Full 与 Public 的 `DebugUnitTest` 均 67/67，0 failure / 0 error / 0 skipped |
+| 自动化单测 | Gradle 8.9 / JDK 21 编译至 Java 17：Full 与 Public 的 `DebugUnitTest` 均 67/67，0 failure / 0 error / 0 skipped；另以 `JAVA_TOOL_OPTIONS=-Duser.timezone=UTC` 强制系统时区复跑两套，各 67/67 通过（排除时区偶然性） |
 | Lint | `lintFullDebug` 与 `lintPublicDebug` 均 0 Error、12 Warning、3 Information；无新增阻断项 |
 | 签名构建 | `distPublicRelease` 与 `distFullRelease` 成功，产物命名和版本正确 |
 | 正式公开包安装 | 在 Android 12 x86_64 AVD 上 `adb install -r` 从旧公开版升级至 `1.4.0-public`（versionCode 5）成功，`am start -W` 冷启动 `Status: ok`；见 §3.2 的边界 |
+| GitHub Actions | 公开 PR #10 的 `verify-public` 与 squash 合并后的 `main` push 均 `completed/success`，作业各 8/8 steps 成功；私有最终 `verify` 同样成功。公开服务端校验 Android 单测、Lint、Debug 与未签名 Release 构建，正式签名仍使用仓库外密钥 |
+| 双仓发布 | 公开 `main` 为 `9c1e6b6c3a414c232c171ae92466f4af6a71091c`，tag `xinle-v1.4.0-public`；私有 tag `xinle-v1.4.0-full` → `0787043440c48a81a4f533fea1c7a8aefd122fdd`。GitHub Release 上传后 API 回读两项公开资产均 `uploaded` 且 digest 匹配；公开签名 APK 已匿名下载并重算 SHA-256 一致 |
 
 本地汇总的 SHA-256 清单文件是对应发布包的校验值；下载后请自行计算比对。Lint 的 12 条 Warning 是既有方向锁定、备份属性、旧资源与个别 Compose 建议等非新报告逻辑阻断项；3 条 Info 包含新报告选择器组件的 `mutableStateOf` 自动装箱建议，未改变行为。
 
@@ -33,6 +35,7 @@
 ### 3.1 自动化
 
 - 67 项 JVM 测试构成：月年与区间聚合/JSON 安全 8、模板校验/渲染边界 6、AI 配置加密编解码 4、配置规则 7、旧提示词兼容 5、协议解析 9、本机回环客户端 8、日常统计 14、队列逻辑 6。Full/Public 各自均实际运行 67/67。
+- 时区暴露与修复：首次 CI 的 `PromptTemplatesTest` 一条区间测试把固定播放时间按 Asia/Shanghai 编写，却依赖默认系统时区读取，在 Linux UTC 下月份边界进入前一年而失败。产品聚合逻辑本身按设备本地时区工作符合预期；测试改为显式传入 ZoneId。Windows 本机以 `JAVA_TOOL_OPTIONS=-Duser.timezone=UTC` 重跑 Full/Public 各 67 项通过，之后私有与公开 CI 均通过。
 - 新测试覆盖跨月/跨年自然边界、闰年与半天/半天边界、空区间、时区本地自然月、月/年聚合、区间外记录严格不计入、重复计数与连续单曲、顶层字段正确、JSON 转义与定界保护、默认模板只读常量与占位符展开；模板即使被删去 `{{dateRange}}`/`{{stats}}` 或含诱导文本，仍附加只允许本次区间聚合的固定边界。
 - 这些是本地可重复的自动化边界；它们不等价于真实模型必然不产生幻觉。应用通过固定提示与受限数据降低风险，顶部也说明真实第三方端点未实发验证。
 
