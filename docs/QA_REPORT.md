@@ -34,7 +34,7 @@ Lint 的 7 条为依赖或版本提示级告警，没有错误级问题；本报
 对最终签名包而非仅源码执行：
 
 1. `apksigner` 与 `zipalign` 验证签名、摘要与 16 KB 对齐。
-2. `aapt2 dump badging` 核对 applicationId、版本、minSdk/targetSdk 与权限。公开包只含 `READ_MEDIA_AUDIO`、旧版 `READ_EXTERNAL_STORAGE`（maxSdk 32）、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`；**没有 `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`**。
+2. `aapt2 dump badging` 核对 applicationId、版本、minSdk/targetSdk 与权限。公开包只含五项平台权限 `READ_MEDIA_AUDIO`、旧版 `READ_EXTERNAL_STORAGE`（maxSdk 32）、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`，以及 AndroidX 自动生成的签名级内部权限 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`（仅约束本应用动态接收器）；**没有 `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`**。
 3. 检查编译后的 DEX、资源表与资源文件，不包含私有在线功能的类、字符串、入口或依赖。
 4. 源码审计确认公开变体只包含 `public` 发行配置；可选扩展接口为中性契约，仓库不包含会使用网络的扩展实现。公开 Git 历史从初始净提交开始，不包含被删除的私有提交。
 5. 依赖报告中公开包不包含私有下载模块或用于其签名、加密与任务调度的依赖。

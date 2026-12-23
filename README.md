@@ -32,7 +32,7 @@
 
 ## 权限与安全
 
-公开变体的合并后清单只保留：
+公开变体的合并后清单只保留五项本地平台权限：
 
 | 权限 | 用途 |
 | --- | --- |
@@ -41,6 +41,8 @@
 | `POST_NOTIFICATIONS`（Android 13+） | 显示用户可见的播放通知 |
 | `FOREGROUND_SERVICE` | 在后台继续播放本地音频 |
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | 声明前台服务的媒体播放类型 |
+
+此外，AndroidX 会为公开包自动生成并声明签名级权限 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，仅用于保护本应用的动态接收器；其他应用无法获得该签名权限，它不提供网络或第三方数据访问。
 
 `INTERNET`、`ACCESS_NETWORK_STATE` 与 `ACCESS_WIFI_STATE` 即使在通用依赖声明中出现，也由 `app/src/public/AndroidManifest.xml` 在清单合并时移除。应用还设置 `allowBackup="false"` 与 `usesCleartextTraffic="false"`。详细边界见 [`SECURITY.md`](SECURITY.md)。
 

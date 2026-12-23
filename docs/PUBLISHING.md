@@ -43,7 +43,7 @@ keyPassword=<inject-locally>
 - [ ] 确认工作树与公开远端 `main` 干净一致，CI 全部通过。
 - [ ] 使用外部签名属性构建公开 Release；核对 `applicationId=com.yinliu.music.public`、`versionCode`、`versionName`。
 - [ ] 运行 `apksigner verify --verbose --print-certs` 与 `zipalign -P 16 -c -v 4`。
-- [ ] 用 `aapt2 dump badging` 确认权限仅五项本地权限，再检查 DEX/资源中无私有在线功能残留。
+- [ ] 用 `aapt2 dump badging` / `aapt2 dump permissions` 确认权限仅五项本地平台权限与 AndroidX 自动生成的签名级 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，无任何网络权限；再检查 DEX/资源中无私有在线功能残留。
 - [ ] 在模拟器或实体设备安装并执行公开版冒烟：冷启动、扫描、播放、歌单、历史、无网络权限。
 - [ ] 生成 `SHA256SUMS-xinle-public-v<版本>.txt`，仅把公开签名 APK 与该校验文件上传至 GitHub Release。
 

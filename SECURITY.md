@@ -11,7 +11,7 @@
 - **网络零权限**：公开变体的合并清单由 `app/src/public/AndroidManifest.xml` 移除 `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`；发布验收会从签名 APK 实际读取权限，而不是只检查源码。
 - **无私有功能**：公开仓库源码、Git 历史、依赖与编译后的 APK 不包含任何在线下载、解析或账户凭据功能；本仓库没有对应模块目录或配置，也不接收内部发布资料。
 - **数据最小化**：曲库、歌单、队列、历史、封面缓存与偏好保存在设备本地。应用关闭 Android 备份（`allowBackup="false"`），不声明明文流量（`usesCleartextTraffic="false"`）。
-- **最小权限**：只声明读取音频、通知与媒体播放前台服务所需的五项权限，见 [README](README.md#权限与安全)。
+- **最小权限**：只声明读取音频、通知与媒体播放前台服务所需的五项平台权限；另有 AndroidX 自动生成的签名级权限 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`，仅用于限制本应用动态接收器的访问。完整清单见 [README](README.md#权限与安全)。
 - **导入与编辑**：文件夹通过系统 SAF 授权；标签写回前先在应用私有缓存生成并回读校验，随后发布到用户选择的媒体 URI 并刷新扫描。请只编辑你有权修改的本地文件。
 - **依赖与发布**：依赖锁定在工程构建脚本中；公开 CI 仅授予 `contents: read`，第三方 Action 固定到提交 SHA。签名私钥、口令、构建机路径、内部测试素材和验收日志均不进入仓库。
 
