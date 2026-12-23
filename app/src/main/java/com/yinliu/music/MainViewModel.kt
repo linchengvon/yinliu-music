@@ -15,6 +15,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.yinliu.music.data.MusicRepository
+import com.yinliu.music.data.AnalysisReportEntity
+import com.yinliu.music.data.MonthlyNoteEntity
+import com.yinliu.music.data.YearlyNoteEntity
 import com.yinliu.music.data.PlaybackHistoryEntity
 import com.yinliu.music.data.PlaylistSummary
 import com.yinliu.music.data.QueueRow
@@ -26,8 +29,14 @@ import com.yinliu.music.ai.OpenAiCompatibleSummaryClient
 import com.yinliu.music.ai.SummaryPeriod
 import com.yinliu.music.ai.SummaryPromptBuilder
 import com.yinliu.music.ai.SummaryResult
+import com.yinliu.music.ai.PromptTemplateDefaults
+import com.yinliu.music.ai.PromptTemplateRules
+import com.yinliu.music.ai.PromptTemplateStore
+import com.yinliu.music.domain.AnalysisRange
 import com.yinliu.music.domain.ListeningStats
 import com.yinliu.music.domain.ListeningStatsCalculator
+import com.yinliu.music.domain.ListeningJournal
+import com.yinliu.music.domain.MonthKey
 import com.yinliu.music.extension.AudioLibraryEvents
 import com.yinliu.music.extension.MusicExtension
 import com.yinliu.music.playback.PlaybackCommands
@@ -102,6 +111,13 @@ class MainViewModel @Inject constructor(
         }
     ) { history, now -> ListeningStatsCalculator.calculate(history, now) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ListeningStatsCalculator.calculate(emptyList(), System.currentTimeMillis()))
+    /** 月记/年记来自独立持久聚合表，不读取 300 条历史窗口或 60 秒临时 snapshot。 */
+    val monthlyNotes: StateFlow<List<MonthlyNoteEntity>> =
+        repository.monthlyNotes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val yearlyNotes: StateFlow<List<YearlyNoteEntity>> =
+        repository.yearlyNotes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val analysisReports: StateFlow<List<AnalysisReportEntity>> =
+        repository.analysisReports.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val activePlaylistId: StateFlow<Long?> = repository.activePlaylistId
     val queue: StateFlow<List<QueueRow>> = repository.activePlaylistId.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repository.observeQueue(id)
@@ -133,6 +149,20 @@ class MainViewModel @Inject constructor(
     val aiSummary: StateFlow<String?> = _aiSummary.asStateFlow()
     private val _aiError = MutableStateFlow<String?>(null)
     val aiError: StateFlow<String?> = _aiError.asStateFlow()
+
+    // ---------- 本地分析报告：独立于旧“灵感总结”，避免任一请求污染/覆盖另一方 ----------
+    private val templateStore = PromptTemplateStore(app)
+    private val storedTemplate = templateStore.load()
+    private val _promptTemplate = MutableStateFlow(storedTemplate.template)
+    val promptTemplate: StateFlow<String> = _promptTemplate.asStateFlow()
+    private val _promptTemplateIsCustom = MutableStateFlow(storedTemplate.isCustom)
+    val promptTemplateIsCustom: StateFlow<Boolean> = _promptTemplateIsCustom.asStateFlow()
+    private val _reportGenerating = MutableStateFlow(false)
+    val reportGenerating: StateFlow<Boolean> = _reportGenerating.asStateFlow()
+    private val _reportError = MutableStateFlow<String?>(null)
+    val reportError: StateFlow<String?> = _reportError.asStateFlow()
+    private val _lastGeneratedReportId = MutableStateFlow<Long?>(null)
+    val lastGeneratedReportId: StateFlow<Long?> = _lastGeneratedReportId.asStateFlow()
 
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -330,6 +360,158 @@ class MainViewModel @Inject constructor(
     fun clearAiOutput() {
         _aiSummary.value = null
         _aiError.value = null
+    }
+
+    // ---------- 区间听歌分析报告与本地提示词模板 ----------
+
+    fun clearReportError() {
+        _reportError.value = null
+    }
+
+    fun consumeGeneratedReportId() {
+        _lastGeneratedReportId.value = null
+    }
+
+    /** 仅保存模板文本，绝不上传；commit 成功后才更新 UI 状态，重启读取同一份本机模板。 */
+    fun savePromptTemplate(raw: String): Boolean {
+        val invalid = PromptTemplateRules.validate(raw)
+        if (invalid != null) {
+            message(invalid)
+            return false
+        }
+        val normalized = PromptTemplateRules.normalize(raw)
+        if (normalized == PromptTemplateDefaults.DEFAULT_TEMPLATE) {
+            return restoreDefaultPromptTemplate().also { if (it) message("内容与内置默认一致，已保留默认模板") }
+        }
+        if (!templateStore.saveCustom(normalized)) {
+            message("模板保存失败：本机存储暂时不可用")
+            return false
+        }
+        _promptTemplate.value = normalized
+        _promptTemplateIsCustom.value = true
+        message("自定义提示词模板已保存到本机，后续分析默认使用")
+        return true
+    }
+
+    fun restoreDefaultPromptTemplate(): Boolean {
+        val ok = templateStore.restoreDefault()
+        if (!ok) {
+            message("恢复默认失败：本机存储暂时不可用")
+            return false
+        }
+        _promptTemplate.value = PromptTemplateDefaults.DEFAULT_TEMPLATE
+        _promptTemplateIsCustom.value = false
+        message("已恢复内置默认提示词模板")
+        return true
+    }
+
+    /**
+     * 唯一的新报告联网入口：未配置/无数据不发请求；只发送所选区间的本地聚合与渲染后的模板。
+     * 仅当接口成功返回非空正文且 Room 写入成功，才产生永久报告。失败不覆盖任何旧报告。
+     */
+    fun generateAnalysisReport(range: AnalysisRange) {
+        if (_reportGenerating.value) return
+        _reportError.value = null
+        val config = _aiConfig.value
+        if (!_aiLoaded.value) {
+            _reportError.value = "正在读取本机 AI 配置，请稍后再试；本次没有发出请求。"
+            return
+        }
+        if (config == null) {
+            _reportError.value = "尚未保存 AI 接口配置。请先到设置完成配置；本次没有发出请求，也没有生成报告。"
+            message("尚未配置 AI 接口，未生成报告")
+            return
+        }
+        _reportGenerating.value = true
+        viewModelScope.launch {
+            try {
+                val zone = java.time.ZoneId.systemDefault()
+                val snapshot = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val history = repository.getAllHistory()
+                        ListeningJournal.aggregate(history, range, zone)
+                    }
+                }.getOrElse { error ->
+                    _reportError.value = "读取本机播放历史失败，未发送请求：${error.message ?: "存储异常"}"
+                    return@launch
+                }
+                if (snapshot.totalPlays == 0) {
+                    _reportError.value = "${range.label}内暂无播放记录，未发送请求，也没有生成空报告。请换一个区间或先去听几首歌。"
+                    return@launch
+                }
+                val rendered = runCatching {
+                    PromptTemplateRules.render(_promptTemplate.value, snapshot)
+                }.getOrElse { error ->
+                    _reportError.value = "渲染提示词失败，未发送请求：${error.message ?: "模板异常"}"
+                    return@launch
+                }
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        OpenAiCompatibleSummaryClient().summarize(config, rendered.systemPrompt, rendered.userPrompt)
+                    }
+                }.getOrElse { error ->
+                    SummaryResult.Error(com.yinliu.music.ai.SummaryErrorCode.NETWORK, "生成失败：${error.message ?: "发生未知错误"}")
+                }
+                when (result) {
+                    is SummaryResult.Error -> {
+                        _reportError.value = "${result.message}\n本次未保存任何报告，已有报告和统计保持不变。"
+                        message("报告生成失败，未保存空报告")
+                    }
+                    is SummaryResult.Success -> {
+                        val clean = result.content.trim()
+                        if (clean.isEmpty()) {
+                            _reportError.value = "AI 返回了空内容，未保存空报告。已有报告和统计保持不变。"
+                            message("AI 返回空内容，未生成报告")
+                        } else if (clean.length > PromptTemplateDefaults.MAX_REPORT_CHARS) {
+                            _reportError.value = "AI 返回内容过长，未保存。已有报告和统计保持不变。"
+                            message("报告内容异常，未保存")
+                        } else {
+                            val stored = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    repository.insertAnalysisReport(
+                                        AnalysisReportEntity(
+                                            generatedAt = System.currentTimeMillis(),
+                                            startYear = range.start.year, startMonth = range.start.month,
+                                            endYear = range.end.year, endMonth = range.end.month,
+                                            intervalLabel = range.label, statsJson = snapshot.toJson(),
+                                            summary = snapshot.summaryText(), content = clean,
+                                            modelName = config.model,
+                                            templateVersion = rendered.templateVersion
+                                        )
+                                    )
+                                }
+                            }
+                            val id = stored.getOrNull()
+                            if (id != null && id > 0) {
+                                _lastGeneratedReportId.value = id
+                                message("分析报告已永久保存到本机")
+                            } else {
+                                _reportError.value = "AI 已返回，但本机保存失败，未新增报告。已有报告和统计保持不变。"
+                                message("报告保存失败，未新增记录")
+                            }
+                        }
+                    }
+                }
+            } finally {
+                _reportGenerating.value = false
+            }
+        }
+    }
+
+    /** 删除前由 UI 二次确认；仅按主键删一份，旧报告/原始历史/聚合与模板均不受影响。 */
+    fun deleteAnalysisReport(reportId: Long, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            val deleted = runCatching {
+                withContext(Dispatchers.IO) { repository.deleteAnalysisReport(reportId) }
+            }.getOrNull()
+            if (deleted == 1) {
+                if (_lastGeneratedReportId.value == reportId) _lastGeneratedReportId.value = null
+                onDeleted()
+                message("已删除选中的分析报告，其他报告与听歌统计保持不变")
+            } else {
+                message("删除报告失败，原有报告未改动")
+            }
+        }
     }
 
     private fun localSummaryFacts(period: SummaryPeriod): String {

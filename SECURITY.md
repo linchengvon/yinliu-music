@@ -1,32 +1,30 @@
 # 安全策略 · 心乐 XINLE 公开版
 
-## 支持范围
+## 支持范围与报告方式
 
-本仓库只维护和发布**心乐 XINLE 公开版**（`applicationId com.yinliu.music.public`，版本名带 `-public` 后缀）。当前安全支持版本为 `1.3.0`（`versionName 1.3.0-public`，`versionCode 4`）；旧版本仅在复核历史报告时参考。
+本仓库维护 **心乐 XINLE 公开版** `1.4.0`（`versionName 1.4.0-public`，`versionCode 5`，`applicationId com.yinliu.music.public`）。旧版本仅在核对相应历史报告时参考。请通过本仓库 **Security → Report a vulnerability** 私密报告，附受影响版本、Android 版本、简要复现、最小样本与脱敏日志。不要公开粘贴 API Key、签名材料、token、Cookie、真实媒体库路径或个人数据。若 Key 可能泄露，先在对应 AI 服务吊销并轮换，再清除本机配置。
 
-公开版是本地优先音乐播放器。1.3.0 起它包含**可选的 OpenAI 兼容 AI 听歌总结**：应用不再是无网络权限的纯离线应用，但只在用户主动点击生成总结时向用户自己填写的 HTTPS 端点发出一次请求。它不提供账号、云同步、远程封面、广告或第三方遥测，也不包含第三方在线音频下载/解析扩展。
+本应用本地优先，无账号、云同步、广告、远程封面或第三方遥测。它有可选的 OpenAI 兼容 AI 报告能力，因而非零网络权限包；只在用户填写配置并主动确认生成时连接用户自选端点。不含第三方在线音频下载实现。
 
-## 公开版安全边界
+## 权限与触发边界
 
-- **权限：共 8 项，仅主动 AI 总结使用网络**：合并清单保留 `INTERNET` 与 `ACCESS_NETWORK_STATE` 服务可选 AI 总结，`app/src/public/AndroidManifest.xml` 仍移除 `ACCESS_WIFI_STATE`。最终 APK 恰好包含 7 项平台权限（上述两项网络权限，以及 `READ_MEDIA_AUDIO`、旧版 `READ_EXTERNAL_STORAGE`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`）与 AndroidX 自动生成的签名级 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`。不声明 `WRITE_EXTERNAL_STORAGE`、`MANAGE_EXTERNAL_STORAGE`、`QUERY_ALL_PACKAGES` 等权限；发布验收从签名 APK 实际读取权限，而不是只检查源码。
-- **AI 仅主动触发**：应用不内置任何端点、API Key、Model 或默认第三方服务。未配置或未点击今日/月度/年度总结时不发起任何 AI 请求；启动、扫描、播放、统计、保存配置、清除配置均不联网。只有主动点击生成时才向用户填写的地址发起一次 `POST <Base URL>/chat/completions`，无后台任务、自动重试、备用端点或遥测。
-- **发送数据最小化**：当前提示词只将统计周期（按设备本地时区的日/月/年与日期）和该周期实际播放次数作为汇总统计文本发送，不发送音频文件、歌曲/歌手/专辑名、歌单、文件路径、账号信息或设备标识。请求同时发送用户配置的 Model、可选额外 JSON 字段与提示模板；Key 作为 `Authorization: Bearer` 请求头发送给该端点。
-- **端点由用户选择，必须信任该端点**：应用没有维护者运营的代理或服务端转发，端点由用户在设置页自愿填写。端点运营方能够收到 API Key 与汇总统计文本，并按其自身规则留存或处理；请使用可信 HTTPS 服务，不要在 Base URL、Model 或额外 JSON 中放置敏感信息，不要复用高权限 API Key。额外 JSON 不得覆盖 `model`、`messages`、`stream` 核心字段，应用不会审查其自定义内容。
-- **URL 校验、明文流量与 SSRF 边界**：配置校验要求 HTTPS（仅 `localhost` / `127.0.0.1` 的 HTTP 为源码本地测试校验例外），拒绝 userinfo、query、fragment、点段与非 ASCII，固定拼接 `/chat/completions`；运行时禁止重定向，设置连接 10 秒/读取 30 秒超时，响应体上限 1 MiB、错误体上限 8 KiB。发布版清单 `usesCleartextTraffic="false"` 禁止明文流量，实际端点须为可信 HTTPS。该功能由用户设备直连用户填写的 URL，**格式校验不是 SSRF 网关或出站白名单**：不阻止用户主动填写指向本机或内网的 HTTPS 地址，也不能验证对端身份或可信度；请勿把不可信来源提供的 URL 填入配置。若未来引入配置导入、云同步或服务端代发，须重新评审 SSRF/出站边界；当前版本无这些能力。
-- **Keystore 加密与不回显**：AI 配置保存在应用私有 SharedPreferences `yinliu_ai_config_encrypted`，用 Android Keystore 别名 `yinliu_ai_config_key_v1` 的 AES-256-GCM 密钥加密；仅保存版本、每次保存新生成的 12 字节 IV 与密文，AAD 固定为 `yinliu.ai.config.v1`，无明文回退。Key 输入时遮挡，保存后不回显，重新打开留空即沿用已保存 Key；日志与错误提示不记录或回显明文 Key，服务端错误摘要会被截断并脱敏。清除配置会删除密文并尽力删除 Keystore 别名。`allowBackup="false"`，配置不进入 Android 备份、不入库、不上传云端。
-- **错误隔离与本地数据**：认证失败、限流、HTTP 错误、超时、网络异常与无效响应转为清晰中文提示，仅影响本次总结，不影响本地播放。AI 总结结果仅在当前运行内存展示，不写入数据库或磁盘。曲库、歌单、队列、历史、封面缓存与偏好保存在设备本地；听歌统计由全量播放历史在本地计算，清空历史同时清空统计。
-- **无私有功能**：公开仓库源码、Git 历史、依赖与编译后的 APK 不包含第三方在线音频下载、解析或账户凭据模块，也没有对应模块目录或配置。发布门禁会核对公开历史与最终 APK，禁止私有在线下载模块的类、字符串、入口或权限进入。
-- **导入与编辑**：文件夹通过系统 SAF 授权；标签写回前先在应用私有缓存生成并回读校验，随后发布到用户选择的媒体 URI 并刷新扫描。请只编辑你有权修改的本地文件。
-- **依赖与发布**：依赖锁定在工程构建脚本中（Media3 的 Guava 传递依赖固定为 `33.7.2-android`）；公开 CI 仅授予 `contents: read`，第三方 Action 固定到提交 SHA。签名私钥、口令、真实 API Key、构建机路径、内部测试素材和验收日志均不进入仓库。
+- 合并清单恰为 8 项：`INTERNET`、`ACCESS_NETWORK_STATE`、`READ_MEDIA_AUDIO`、`READ_EXTERNAL_STORAGE`（`maxSdkVersion=32`）、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK` 与 AndroidX 内部签名级 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`。不含 `ACCESS_WIFI_STATE`、广泛存储写入、`QUERY_ALL_PACKAGES`、位置、通讯录或相机；实际发布以最终 APK 合并清单和权限表为准。
+- 不内置端点、Key、Model 或第三方服务。启动、播放、统计、查看或编辑模板、读取配置不发 AI 请求；只有用户主动选择区间并确认生成才向 `<Base URL>/chat/completions` 发一次非流式 POST，无后台生成、自动重试或重定向。无数据、无配置或失败不发空报告。
+- 请求携带 Bearer Key、Model、渲染后的 system（默认或用户本地自定义模板及固定数据边界）、user 中选定区间的聚合 JSON 与可选用户额外字段。聚合包含播放次数、曲目名、歌手名、歌单名、月年分布、重复与时段等音乐偏好，用于生成报告；不包含音频、URI／路径、逐条历史或区间外记录。自定义模板或额外 JSON 若被用户写入其他信息，会随请求发出。
+- 端点由用户选择，运营方可收到 Key 与上述内容并按其政策留存；开发者不代理、不控制也不代删。请只用可信 HTTPS 服务，不复用高权限 Key。正式清单 `usesCleartextTraffic="false"`、`allowBackup="false"`；只有回环 HTTP 供测试，URL 校验拒绝 userinfo／query／fragment／点段，传输走系统 TLS 且不跟随重定向。
 
-## 报告漏洞
+## 本地数据与模板
 
-请优先使用本仓库 GitHub 的 **Security → Report a vulnerability** 私密漏洞报告通道，说明受影响版本、复现步骤、设备/Android 版本与影响。请同时附上已脱敏的堆栈或概念验证；不要在公开 Issue 中粘贴个人音乐文件、真实 API Key、真实设备路径或未修复的利用细节。
+- **加密配置**：AI Base URL、Key、Model、可选额外 JSON 存于私有 SharedPreferences `yinliu_ai_config_encrypted`，用 Android Keystore 别名 `yinliu_ai_config_key_v1` 的 AES-256-GCM 密钥加密，磁盘只存版本、随机 IV、密文，无明文回退。Key 输入遮挡、保存后不回显；错误截断脱敏，日志不含 Key／正文。清除配置删密文并尽力删密钥别名，不影响报告、模板或历史。Root、调试注入或受控设备不在保护范围。
+- **持久报告**：只有成功正文通过校验并写入私有 Room `analysis_reports` 才展示保存完成；保存区间、快照 JSON、摘要、正文、时间、模型名、模板版本。重启、更新、打开／复制、筛选、重生成、清历史、清 AI 配置不自动删或覆盖旧报告。只有用户二次确认删除单份才按 ID 删除该条，不动其他条目与原始统计；清空历史只清原始记录和月／年日常统计，不改报告快照。系统清除应用数据或卸载会删除数据库，不自动删原始音频；端点已收到的请求不因本机删除撤回。
+- **提示词本地保存**：默认模板只读；需明确点击编辑才可修改，保存到私有 SharedPreferences，取消不写，恢复默认需确认。模板不是秘密也不参与系统备份／云同步，不另作为请求字段。占位符缺失时仍强制附加区间与聚合，渲染防闭合标记；模型输出只当纯文本展示，不执行脚本或自动访问链接。
+- **本地文本操作**：详情复制与系统分享纯文本由用户主动操作，若选用第三方接收方则其隐私政策适用；阅读、模板管理和删除本身不联网。
 
-公开版的问题范围包括：本地文件/应用组件/构建依赖问题，以及 AI 功能的应用侧安全缺陷（例如意外联网、URL 校验绕过、Key 明文回显或写入日志、Keystore 使用问题）。**用户自选端点本身的可用性、生成内容准确性与端点侧数据留存**由该端点运营方负责；若问题仅源于端点服务，请联系对应端点服务方。维护者会先在私密报告中确认范围与复现，再协调修复和公开披露。
+## 供应链、依赖与发布门禁
 
-## 供应链与发布校验
+- 依赖来自 Google Maven／Maven Central，第三方 CI Action 固定提交 SHA，工作流权限 `contents: read`，不持发布私钥、不调用真实 AI 服务。公开源码以干净线性历史发布，由私有开发源脱敏导出、审计并独立重建；公开历史不得含私有扩展、真实密钥、签名材料或内部审计证据。
+- 发布物只从本仓库 Releases 获取。每个版本需经私有单测、Lint、双版构建、签名与对齐验证、公开清单／历史隔离审计；具体已完成证据及剩余风险见 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 与 [`docs/PUBLISHING.md`](docs/PUBLISHING.md)。历史版本结论不自动覆盖 1.4.0。
 
-- 只从本仓库的 [Releases](https://github.com/linchengvon/yinliu-music/releases) 下载公开签名 APK（1.3.0 发行命名 `xinle-public-1.3.0.apk`）；使用同页公布的 SHA-256 校验文件，历史版本校验值仅适用于对应旧版本。
-- 发布包使用维护者保存在离线环境的应用签名证书；签名配置字段沿用 `yinliuSigningProperties` 及 `storeFile` / `storePassword` / `keyAlias` / `keyPassword`。源码构建产物未签名，不能冒充官方发布包。
-- 公开源码是经过脱敏与隔离检查的快照；其历史从公开初始提交开始，不共享私有开发历史。详细隐私数据流见 [`docs/PRIVACY.md`](docs/PRIVACY.md)，发布检查清单见 [`docs/PUBLISHING.md`](docs/PUBLISHING.md)。
+## 已知风险与未覆盖范围
+
+第三方模型输出可能不准确或不遵循模板，不能作为事实记录或专业建议；端点留存与可用性不受本应用控制。用户模板／额外 JSON 可改变输出或携带敏感内容，需自行审查。同设备保存的旧报告会在系统应用数据被清除后消失；应用不提供密码锁或隐藏相册保护。模拟器与本地 mock 验证不等同于实际手机厂商软件、真实端点、极端 600 个月区间或设备失窃测试。完整数据流见 [`docs/PRIVACY.md`](docs/PRIVACY.md)。

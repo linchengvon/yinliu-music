@@ -69,3 +69,49 @@ data class PlaylistSummary(
 )
 
 data class LibraryStats(val songs: Int = 0, val durationMs: Long = 0, val artists: Int = 0)
+
+/**
+ * 月记：按设备本地自然年、自然月聚合的播放次数。
+ * 与原始播放历史同一事务更新，独立于 300 条历史列表窗口和临时缓存。
+ */
+@Entity(tableName = "monthly_listening_notes", primaryKeys = ["year", "month"])
+data class MonthlyNoteEntity(
+    val year: Int,
+    val month: Int,
+    val playCount: Int,
+    val uniqueTracks: Int,
+    val uniqueArtists: Int,
+    val updatedAt: Long
+)
+
+/** 年记：按本地自然年聚合，包含全年总次数以及真实有播放的月份数。 */
+@Entity(tableName = "yearly_listening_notes")
+data class YearlyNoteEntity(
+    @PrimaryKey val year: Int,
+    val playCount: Int,
+    val activeMonths: Int,
+    val updatedAt: Long
+)
+
+/**
+ * 永久保存在本机的分析报告。只在 AI 成功返回且数据库写入成功后可查询；
+ * 不保存 API Key、请求头、服务地址或音频。初始统计快照保持不变，即使之后删除原始历史。
+ */
+@Entity(
+    tableName = "analysis_reports",
+    indices = [Index("generatedAt"), Index("startYear", "startMonth", "endYear", "endMonth")]
+)
+data class AnalysisReportEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val generatedAt: Long,
+    val startYear: Int,
+    val startMonth: Int,
+    val endYear: Int,
+    val endMonth: Int,
+    val intervalLabel: String,
+    val statsJson: String,
+    val summary: String,
+    val content: String,
+    val modelName: String,
+    val templateVersion: String
+)

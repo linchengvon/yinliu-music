@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.yinliu.music.domain.QueueLogic
+import com.yinliu.music.domain.MonthKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +20,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 data class EditOutcome(val tags: Mp3Tags, val mediaStoreSynced: Boolean)
 
@@ -31,6 +35,8 @@ class MusicRepository @Inject constructor(
     private val playlistDao = db.playlistDao()
     private val queueDao = db.queueDao()
     private val historyDao = db.historyDao()
+    private val notesDao = db.notesDao()
+    private val reportDao = db.reportDao()
     private val scanner = MediaScanner(context)
     private val prefs = context.getSharedPreferences("yinliu_player", Context.MODE_PRIVATE)
     private val _activePlaylistId = MutableStateFlow(prefs.getLong(KEY_ACTIVE_PLAYLIST, -1L).takeIf { it > 0 })
@@ -40,6 +46,9 @@ class MusicRepository @Inject constructor(
     val history: Flow<List<PlaybackHistoryEntity>> = historyDao.observeRecent(300)
     /** 统计用全量记录，不受历史页面 300 条上限截断。 */
     val allHistory: Flow<List<PlaybackHistoryEntity>> = historyDao.observeAll()
+    val monthlyNotes: Flow<List<MonthlyNoteEntity>> = notesDao.observeMonthly()
+    val yearlyNotes: Flow<List<YearlyNoteEntity>> = notesDao.observeYearly()
+    val analysisReports: Flow<List<AnalysisReportEntity>> = reportDao.observeAll()
 
     val playlistSummaries: Flow<List<PlaylistSummary>> = combine(
         playlistDao.observeAll(), queueDao.observeEveryItem(), songDao.observeAll()
@@ -212,23 +221,58 @@ class MusicRepository @Inject constructor(
     }
 
     // ---------- 播放历史 ----------
+    /**
+     * 事件、月记、年记同一事务提交：不会出现历史已写而统计漏记的时间窗。
+     * 只重算事件所在自然月/自然年，天然幂等；跨日、跨月、跨年、闰年和 DST 都由
+     * 精确的本地时间边界与原始事件决定，全年计数不受 300 条历史显示窗口影响。
+     */
     suspend fun addHistory(row: QueueRow, playlist: PlaylistEntity?) {
-        historyDao.insert(
-            PlaybackHistoryEntity(
-                queueItemId = row.id,
-                songUri = row.song.uri,
-                title = row.song.title,
-                artist = row.song.artist,
-                album = row.song.album,
-                playlistId = playlist?.id,
-                playlistName = playlist?.name,
-                playedAt = System.currentTimeMillis(),
-                durationMs = row.song.durationMs
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            historyDao.insert(
+                PlaybackHistoryEntity(
+                    queueItemId = row.id,
+                    songUri = row.song.uri,
+                    title = row.song.title,
+                    artist = row.song.artist,
+                    album = row.song.album,
+                    playlistId = playlist?.id,
+                    playlistName = playlist?.name,
+                    playedAt = now,
+                    durationMs = row.song.durationMs
+                )
             )
-        )
+            val zone = ZoneId.systemDefault()
+            val local = Instant.ofEpochMilli(now).atZone(zone)
+            val month = MonthKey(local.year, local.monthValue)
+            val nextMonth = month.next()
+            val monthStart = ZonedDateTime.of(month.year, month.month, 1, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+            val monthEnd = ZonedDateTime.of(nextMonth.year, nextMonth.month, 1, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+            val yearStart = ZonedDateTime.of(local.year, 1, 1, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+            val nextYear = ZonedDateTime.of(local.year + 1, 1, 1, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+            notesDao.rebuildMonth(monthStart, monthEnd, now)
+            notesDao.rebuildYear(yearStart, nextYear, now)
+        }
     }
 
-    suspend fun clearHistory() = historyDao.clear()
+    /** 用户主动清空历史时一并清掉其月/年派生；永久报告是独立快照，绝不在此删除。 */
+    suspend fun clearHistory() {
+        db.withTransaction {
+            historyDao.clear()
+            notesDao.clearMonthly()
+            notesDao.clearYearly()
+        }
+    }
+
+    suspend fun getAllHistory(): List<PlaybackHistoryEntity> = historyDao.getAll()
+    suspend fun getAllMonthlyNotes(): List<MonthlyNoteEntity> = notesDao.getAllMonthly()
+    suspend fun getAllYearlyNotes(): List<YearlyNoteEntity> = notesDao.getAllYearly()
+
+    // ---------- 永久分析报告 ----------
+    suspend fun insertAnalysisReport(report: AnalysisReportEntity): Long = reportDao.insert(report)
+    suspend fun deleteAnalysisReport(id: Long): Int = reportDao.deleteById(id)
+    suspend fun getAllAnalysisReports(): List<AnalysisReportEntity> = reportDao.getAll()
+    suspend fun getAnalysisReport(id: Long): AnalysisReportEntity? = reportDao.get(id)
 
     // ---------- 标签写回 ----------
     suspend fun editTags(uri: String, title: String, artist: String, album: String): EditOutcome {
