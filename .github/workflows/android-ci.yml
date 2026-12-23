@@ -1,4 +1,4 @@
-name: Android CI · Public Offline
+name: Android CI · XINLE Public 1.3.0
 
 on:
   push:
@@ -25,15 +25,15 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - name: Unit tests, lint, debug and unsigned release builds
+      - name: XINLE 1.3.0 public unit tests, lint, debug and unsigned release builds
         run: |
           chmod +x gradlew
           ./gradlew :app:testPublicDebugUnitTest :app:lintPublicDebug :app:assemblePublicDebug :app:assemblePublicRelease --no-daemon --console=plain
-      - name: Upload public verification reports
+      - name: Upload XINLE public verification reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: public-verification-reports
+          name: xinle-public-verification-reports
           path: |
             app/build/reports/tests/
             app/build/reports/lint-results-*.html

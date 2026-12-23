@@ -19,10 +19,20 @@ import com.yinliu.music.data.PlaybackHistoryEntity
 import com.yinliu.music.data.PlaylistSummary
 import com.yinliu.music.data.QueueRow
 import com.yinliu.music.data.SongEntity
+import com.yinliu.music.ai.AiConfig
+import com.yinliu.music.ai.AiConfigRules
+import com.yinliu.music.ai.EncryptedAiConfigStore
+import com.yinliu.music.ai.OpenAiCompatibleSummaryClient
+import com.yinliu.music.ai.SummaryPeriod
+import com.yinliu.music.ai.SummaryPromptBuilder
+import com.yinliu.music.ai.SummaryResult
+import com.yinliu.music.domain.ListeningStats
+import com.yinliu.music.domain.ListeningStatsCalculator
 import com.yinliu.music.extension.AudioLibraryEvents
 import com.yinliu.music.extension.MusicExtension
 import com.yinliu.music.playback.PlaybackCommands
 import com.yinliu.music.playback.PlaybackService
+import com.yinliu.music.ui.theme.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,12 +44,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.YearMonth
 import javax.inject.Inject
 
 data class PlayerUi(
@@ -75,7 +88,20 @@ class MainViewModel @Inject constructor(
 
     val songs: StateFlow<List<SongEntity>> = repository.songs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val history: StateFlow<List<PlaybackHistoryEntity>> = repository.history.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** 队列弹层“历史播放”Tab 使用的完整账本（只读）；history 仍供历史页的窗口列表使用。 */
+    val allHistory: StateFlow<List<PlaybackHistoryEntity>> = repository.allHistory.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val playlists: StateFlow<List<PlaylistSummary>> = repository.playlistSummaries.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** 日/月/年统计读取全量历史，不经过历史列表的近 300 条展示窗口。 */
+    val stats: StateFlow<ListeningStats> = combine(
+        repository.allHistory,
+        kotlinx.coroutines.flow.flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(60_000)
+            }
+        }
+    ) { history, now -> ListeningStatsCalculator.calculate(history, now) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ListeningStatsCalculator.calculate(emptyList(), System.currentTimeMillis()))
     val activePlaylistId: StateFlow<Long?> = repository.activePlaylistId
     val queue: StateFlow<List<QueueRow>> = repository.activePlaylistId.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repository.observeQueue(id)
@@ -89,6 +115,24 @@ class MainViewModel @Inject constructor(
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
     private val _editingTags = MutableStateFlow(false)
     val editingTags: StateFlow<Boolean> = _editingTags.asStateFlow()
+    private val uiPrefs = app.getSharedPreferences("yinliu_appearance", android.content.Context.MODE_PRIVATE)
+    private val _themeMode = MutableStateFlow(
+        ThemeMode.fromStored(uiPrefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name))
+    )
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    // ---------- 可选 AI 总结：只在用户保存配置、或主动点击生成时访问 Keystore / 网络 ----------
+    private val aiStore = EncryptedAiConfigStore(app)
+    private val _aiConfig = MutableStateFlow<AiConfig?>(null)
+    val aiConfig: StateFlow<AiConfig?> = _aiConfig.asStateFlow()
+    private val _aiLoaded = MutableStateFlow(false)
+    val aiLoaded: StateFlow<Boolean> = _aiLoaded.asStateFlow()
+    private val _aiGenerating = MutableStateFlow(false)
+    val aiGenerating: StateFlow<Boolean> = _aiGenerating.asStateFlow()
+    private val _aiSummary = MutableStateFlow<String?>(null)
+    val aiSummary: StateFlow<String?> = _aiSummary.asStateFlow()
+    private val _aiError = MutableStateFlow<String?>(null)
+    val aiError: StateFlow<String?> = _aiError.asStateFlow()
 
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -104,6 +148,11 @@ class MainViewModel @Inject constructor(
     fun queueFor(playlistId: Long) = repository.observeQueue(playlistId)
 
     init {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching { aiStore.load() }.getOrNull() }
+            _aiConfig.value = saved
+            _aiLoaded.value = true
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.ensurePresetPlaylists() }
                 .onFailure { message("初始化预设歌单失败：${it.message}") }
@@ -229,6 +278,99 @@ class MainViewModel @Inject constructor(
         c.shuffleModeEnabled = !c.shuffleModeEnabled
     }
 
+    fun setShuffle(enabled: Boolean) {
+        controller?.shuffleModeEnabled = enabled
+    }
+
+    fun setRepeatMode(mode: Int) {
+        val c = controller ?: return
+        if (mode == Player.REPEAT_MODE_ALL || mode == Player.REPEAT_MODE_ONE || mode == Player.REPEAT_MODE_OFF) {
+            c.repeatMode = mode
+        }
+    }
+
+    /** 外观偏好只写本机 SharedPreferences，不参与联网或曲库同步。 */
+    fun setThemeMode(mode: ThemeMode) {
+        if (_themeMode.value == mode) return
+        uiPrefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+        _themeMode.value = mode
+    }
+
+    // ---------- AI 配置与主动总结 ----------
+
+    /** 校验后在本机 Keystore 加密保存；UI 只能看到“已配置”和脱敏地址，不回显 Key。 */
+    fun saveAiConfig(baseUrl: String, apiKey: String, model: String, extraBodyJson: String) {
+        val candidate = AiConfig(baseUrl = baseUrl, apiKey = apiKey, model = model, extraBodyJson = extraBodyJson)
+        val invalid = AiConfigRules.validate(candidate)
+        if (invalid != null) { message(invalid); return }
+        val normalized = AiConfigRules.normalize(candidate) ?: run { message("AI 配置格式不正确"); return }
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { aiStore.save(normalized) }.getOrDefault(false) }
+            if (ok) {
+                _aiConfig.value = normalized
+                _aiSummary.value = null
+                _aiError.value = null
+                message("AI 接口配置已加密保存到本机")
+            } else message("配置保存失败：系统安全存储暂时不可用")
+        }
+    }
+
+    fun clearAiConfig() {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { aiStore.clear() }.getOrDefault(false) }
+            if (ok) {
+                _aiConfig.value = null
+                _aiSummary.value = null
+                _aiError.value = null
+                message("已清除本机的 AI 配置")
+            } else message("清除 AI 配置失败")
+        }
+    }
+
+    fun clearAiOutput() {
+        _aiSummary.value = null
+        _aiError.value = null
+    }
+
+    private fun localSummaryFacts(period: SummaryPeriod): String {
+        val snapshot = stats.value
+        val today = LocalDate.now()
+        return when (period) {
+            SummaryPeriod.TODAY -> "统计周期：今日（$today），按设备本地时区统计。今日实际播放次数：${snapshot.todayCount} 次。"
+            SummaryPeriod.MONTH -> "统计周期：本月（${YearMonth.from(today)}），按设备本地时区统计。本月实际播放次数：${snapshot.monthCount} 次。"
+            SummaryPeriod.YEAR -> "统计周期：本年（${today.year} 年），按设备本地时区统计。本年实际播放次数：${snapshot.yearCount} 次。"
+        }
+    }
+
+    /** 唯一主动联网入口：未配置不发请求；同一时刻只允许一个请求；失败仅更新提示，不影响播放。 */
+    fun generateSummary(period: SummaryPeriod) {
+        if (_aiGenerating.value) return
+        val config = _aiConfig.value
+        if (config == null) {
+            _aiSummary.value = null
+            _aiError.value = "请先填写并保存 AI 接口配置。当前没有发出任何网络请求。"
+            return
+        }
+        _aiGenerating.value = true
+        _aiSummary.value = null
+        _aiError.value = null
+        viewModelScope.launch {
+            val result = runCatching {
+                val prompts = SummaryPromptBuilder.build(period, localSummaryFacts(period))
+                withContext(Dispatchers.IO) {
+                    OpenAiCompatibleSummaryClient().summarize(config, prompts.systemPrompt, prompts.userPrompt)
+                }
+            }.getOrElse { error ->
+                SummaryResult.Error(com.yinliu.music.ai.SummaryErrorCode.NETWORK, "生成失败：${error.message ?: "发生未知错误"}")
+            }
+            when (result) {
+                is SummaryResult.Success -> _aiSummary.value = result.content
+                is SummaryResult.Error -> _aiError.value = result.message
+            }
+            _aiGenerating.value = false
+        }
+    }
+
     // ---------- 队列 ----------
     fun removeOccurrence(playlistId: Long, queueItemId: Long) {
         viewModelScope.launch {
@@ -273,6 +415,8 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun duplicateOccurrence(row: QueueRow) = duplicateOccurrence(row.id)
+
     fun copyOccurrenceToEnd(queueItemId: Long) {
         viewModelScope.launch {
             val pid = withContext(Dispatchers.IO) { repository.getQueueItem(queueItemId)?.playlistId }
@@ -287,6 +431,8 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun copyOccurrenceToEnd(row: QueueRow) = copyOccurrenceToEnd(row.id)
+
     fun reorderQueue(playlistId: Long, orderedIds: List<Long>) {
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { repository.reorderQueue(playlistId, orderedIds) }.getOrDefault(false) }
@@ -296,6 +442,29 @@ class MainViewModel @Inject constructor(
                 val currentId = c.currentMediaItem?.mediaId?.toLongOrNull()
                 if (currentId != null) sendSync(c, playlistId, anchorId = currentId, autoPlay = null)
             }
+        }
+    }
+
+    fun reorderQueue(orderedIds: List<Long>) {
+        val playlistId = repository.activePlaylistId.value ?: return
+        reorderQueue(playlistId, orderedIds)
+    }
+
+    fun removeOccurrence(row: QueueRow) = removeOccurrence(row.item.playlistId, row.id)
+
+    /** 清空“当前正在使用的那个歌单队列”；历史听歌次数是独立账本，不会被删除。 */
+    fun clearQueue() {
+        viewModelScope.launch {
+            val playlistId = repository.activePlaylistId.value
+            if (playlistId == null) { message("当前没有活动队列"); return@launch }
+            val result = withContext(Dispatchers.IO) { runCatching { repository.clearQueue(playlistId) } }
+            if (result.isFailure) { message("清空队列失败：${result.exceptionOrNull()?.message}"); return@launch }
+            controller?.let { c ->
+                c.stop()
+                c.clearMediaItems()
+                refreshPlayer(c)
+            }
+            message("当前队列已清空，历史记录和本地歌曲仍保留")
         }
     }
 
@@ -442,5 +611,9 @@ class MainViewModel @Inject constructor(
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
         super.onCleared()
+    }
+
+    private companion object {
+        const val KEY_THEME_MODE = "theme_mode"
     }
 }

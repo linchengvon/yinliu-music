@@ -1,6 +1,7 @@
 package com.yinliu.music.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yinliu.music.MainViewModel
 import com.yinliu.music.data.PlaybackHistoryEntity
-import com.yinliu.music.ui.theme.Panel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -70,8 +70,12 @@ fun HistoryScreen(vm: MainViewModel, onClear: () -> Unit) {
 @Composable
 private fun HistoryCard(entry: PlaybackHistoryEntity, onClick: () -> Unit) {
     val time = remember(entry.playedAt) { SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()).format(Date(entry.playedAt)) }
+    val palette = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable(onClick = onClick).padding(12.dp),
+        Modifier.fillMaxWidth().clip(shape).background(palette.surfaceContainerHigh)
+            .border(1.dp, palette.outlineVariant.copy(alpha = 0.65f), shape)
+            .clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Artwork(null, entry.songUri, 52.dp, corner = 13.dp)
@@ -82,7 +86,7 @@ private fun HistoryCard(entry: PlaybackHistoryEntity, onClick: () -> Unit) {
             Text("${entry.artist} · ${entry.album}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(entry.playlistName?.let { "来自「$it」" } ?: "历史回放", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(entry.playlistName?.let { "来自「$it」" } ?: "历史回放", fontSize = 11.sp, color = palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
                 Text(time, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

@@ -31,4 +31,5 @@ Thumbs.db
 *.log
 .qa/
 /qa-evidence/
+/ui-check/
 /SECURITY_AUDIT_INTERNAL.md

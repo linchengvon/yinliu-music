@@ -1,6 +1,7 @@
 package com.yinliu.music.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,9 +59,6 @@ import com.yinliu.music.MainViewModel
 import com.yinliu.music.data.PlaylistSummary
 import com.yinliu.music.data.QueueRow
 import com.yinliu.music.data.SongEntity
-import com.yinliu.music.ui.theme.Aqua
-import com.yinliu.music.ui.theme.Panel
-import com.yinliu.music.ui.theme.Periwinkle
 
 @Composable
 fun PlaylistsScreen(
@@ -96,19 +94,22 @@ fun PlaylistsScreen(
 
 @Composable
 private fun PlaylistCard(summary: PlaylistSummary, isActive: Boolean, onClick: () -> Unit) {
-    val accent = when (summary.playlist.id % 3L) { 0L -> Periwinkle; 1L -> Aqua; else -> MaterialTheme.colorScheme.tertiary }
+    val palette = MaterialTheme.colorScheme
+    val accent = when (summary.playlist.id % 3L) { 0L -> palette.primary; 1L -> palette.secondary; else -> palette.tertiary }
+    val shape = RoundedCornerShape(22.dp)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-            .background(Brush.horizontalGradient(listOf(Panel, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f))))
+        Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.horizontalGradient(listOf(palette.surfaceContainerHigh, palette.surfaceContainerLow)))
+            .border(1.dp, palette.outlineVariant.copy(alpha = 0.72f), shape)
             .clickable(onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier.size(68.dp).clip(RoundedCornerShape(19.dp))
-                .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.36f), MaterialTheme.colorScheme.primaryContainer))),
+                .background(Brush.linearGradient(listOf(palette.primaryContainer, palette.secondaryContainer.copy(alpha = 0.8f)))),
             contentAlignment = Alignment.Center
         ) {
-            Icon(if (isActive) Icons.Rounded.GraphicEq else Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = accent, modifier = Modifier.size(32.dp))
+            Icon(if (isActive) Icons.Rounded.GraphicEq else Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = if (isActive) palette.secondary else palette.primary, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -123,10 +124,10 @@ private fun PlaylistCard(summary: PlaylistSummary, isActive: Boolean, onClick: (
             Text(formatPlaylistMeta(summary.count, summary.totalDurationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             if (summary.firstSong != null) {
                 Spacer(Modifier.height(4.dp))
-                Text("首曲 · ${summary.firstSong.title}", color = accent.copy(alpha = 0.9f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("首曲 · ${summary.firstSong.title}", color = palette.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Icon(Icons.Rounded.PlayArrow, contentDescription = "打开歌单", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Icon(Icons.Rounded.PlayArrow, contentDescription = "打开歌单", tint = palette.onSurfaceVariant, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -142,6 +143,9 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     val isActive = activePlaylistId == playlistId
+    val palette = MaterialTheme.colorScheme
+    // Counts belong to this playlist's occurrence queue, never to the global library.
+    val occurrenceCounts = remember(queue) { queue.groupingBy { it.song.uri }.eachCount() }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -150,8 +154,8 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
                 onClick = onBack,
                 shape = RoundedCornerShape(12.dp),
                 colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                    containerColor = androidx.compose.ui.graphics.lerp(Panel, Color.White, 0.06f),
-                    contentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = palette.surfaceContainerHigh,
+                    contentColor = palette.onSurface
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
             ) {
@@ -164,37 +168,43 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
                 Modifier.weight(1f).padding(horizontal = 8.dp),
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = palette.onSurface,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             IconButton(onClick = { showRename = true }) {
-                Icon(Icons.Rounded.Edit, contentDescription = "重命名歌单", tint = MaterialTheme.colorScheme.onSurface)
+                Icon(Icons.Rounded.Edit, contentDescription = "重命名歌单", tint = palette.onSurface)
             }
-            IconButton(onClick = { showDelete = true }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除歌单", tint = MaterialTheme.colorScheme.error) }
+            IconButton(onClick = { showDelete = true }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除歌单", tint = palette.error) }
         }
         if (summary == null) {
             EmptyHint(Icons.AutoMirrored.Rounded.PlaylistPlay, "正在打开歌单…", "如果歌单已被删除，请返回上一页。")
         } else {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Color(0xFF2D4185), Color(0xFF202D59)))).padding(18.dp)) {
+            val heroShape = RoundedCornerShape(24.dp)
+            Column(
+                Modifier.fillMaxWidth().clip(heroShape)
+                    .background(Brush.linearGradient(listOf(palette.primaryContainer, palette.tertiaryContainer.copy(alpha = 0.86f))))
+                    .border(1.dp, palette.outlineVariant.copy(alpha = 0.72f), heroShape)
+                    .padding(18.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = Color.White, modifier = Modifier.size(32.dp))
+                    Box(Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)).background(palette.onPrimaryContainer.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = palette.onPrimaryContainer, modifier = Modifier.size(32.dp))
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(summary.playlist.name, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(summary.playlist.name, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = palette.onPrimaryContainer, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(4.dp))
-                        Text(formatPlaylistMeta(summary.count, summary.totalDurationMs), color = Color(0xFFC5D2FF), fontSize = 12.sp)
+                        Text(formatPlaylistMeta(summary.count, summary.totalDurationMs), color = palette.onPrimaryContainer.copy(alpha = 0.76f), fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { queue.firstOrNull()?.let { vm.playOccurrence(playlistId, it.id) } }, enabled = queue.isNotEmpty(), modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1B2A60))) {
+                    Button(onClick = { queue.firstOrNull()?.let { vm.playOccurrence(playlistId, it.id) } }, enabled = queue.isNotEmpty(), modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary)) {
                         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(19.dp)); Spacer(Modifier.width(4.dp)); Text("播放全部", fontWeight = FontWeight.Bold)
                     }
-                    FilledTonalButton(onClick = { showAdd = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White)) {
+                    FilledTonalButton(onClick = { showAdd = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = palette.secondaryContainer, contentColor = palette.onSecondaryContainer)) {
                         Icon(Icons.Rounded.PlaylistAdd, null, Modifier.size(19.dp)); Spacer(Modifier.width(4.dp)); Text("添加歌曲")
                     }
                 }
@@ -202,7 +212,7 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("队列顺序", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("${queue.size} 项 · 长按右侧手柄拖动", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${queue.size} 项 · 长按歌曲任意位置拖动", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(5.dp))
             if (queue.isEmpty()) {
@@ -216,6 +226,8 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
                     onCopyToEnd = { row -> vm.copyOccurrenceToEnd(row.id) },
                     onRemove = { row -> vm.removeOccurrence(playlistId, row.id) },
                     onReorder = { ids -> vm.reorderQueue(playlistId, ids) },
+                    duplicateCountFor = { row -> occurrenceCounts[row.song.uri] ?: 1 },
+                    sourceLabel = summary.playlist.name,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -239,7 +251,7 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
 }
 
 @Composable
-private fun AddSongsDialog(vm: MainViewModel, playlistId: Long, playlistName: String, onDismiss: () -> Unit) {
+fun AddSongsDialog(vm: MainViewModel, playlistId: Long, playlistName: String, onDismiss: () -> Unit) {
     val songs by vm.songs.collectAsState()
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
