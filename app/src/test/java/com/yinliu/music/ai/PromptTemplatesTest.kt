@@ -14,15 +14,17 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 class PromptTemplatesTest {
+    private val testZone = ZoneId.of("Asia/Shanghai")
+
     private fun statsWith(vararg songs: Triple<String, String, LocalDateTime>): com.yinliu.music.domain.IntervalStats {
         val history = songs.mapIndexed { index, (title, artist, at) ->
             PlaybackHistoryEntity(
                 id = index + 1L, queueItemId = 1L, songUri = "content://audio/$index", title = title, artist = artist,
                 album = "album", playlistId = 1L, playlistName = "通勤",
-                playedAt = at.atZone(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli(), durationMs = 1000
+                playedAt = at.atZone(testZone).toInstant().toEpochMilli(), durationMs = 1000
             )
         }
-        return ListeningJournal.aggregate(history, AnalysisRange(MonthKey(2026, 1), MonthKey(2026, 6)))
+        return ListeningJournal.aggregate(history, AnalysisRange(MonthKey(2026, 1), MonthKey(2026, 6)), testZone)
     }
 
     @Test
