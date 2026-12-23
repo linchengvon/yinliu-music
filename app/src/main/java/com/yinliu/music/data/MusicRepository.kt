@@ -38,6 +38,8 @@ class MusicRepository @Inject constructor(
 
     val songs: Flow<List<SongEntity>> = songDao.observeAll()
     val history: Flow<List<PlaybackHistoryEntity>> = historyDao.observeRecent(300)
+    /** 统计用全量记录，不受历史页面 300 条上限截断。 */
+    val allHistory: Flow<List<PlaybackHistoryEntity>> = historyDao.observeAll()
 
     val playlistSummaries: Flow<List<PlaylistSummary>> = combine(
         playlistDao.observeAll(), queueDao.observeEveryItem(), songDao.observeAll()
@@ -140,6 +142,12 @@ class MusicRepository @Inject constructor(
     suspend fun copyToEnd(queueItemId: Long): Long {
         val target = queueDao.getItem(queueItemId) ?: throw IllegalArgumentException("队列项已不存在")
         return addOccurrence(target.playlistId, target.songUri)
+    }
+
+    /** 仅清空所选歌单的播放队列，不删除歌单、曲库文件或播放历史。 */
+    suspend fun clearQueue(playlistId: Long) = db.withTransaction {
+        queueDao.deleteByPlaylist(playlistId)
+        playlistDao.touch(playlistId, System.currentTimeMillis())
     }
 
     suspend fun removeOccurrence(queueItemId: Long) = db.withTransaction {

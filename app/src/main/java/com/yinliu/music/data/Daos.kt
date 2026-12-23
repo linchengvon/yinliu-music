@@ -97,6 +97,10 @@ interface HistoryDao {
     @Query("SELECT * FROM playback_history ORDER BY playedAt DESC, id DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<PlaybackHistoryEntity>>
 
+    /** 全量记录，供日/月/年听歌统计使用；与只保留近 300 条的列表页分离。 */
+    @Query("SELECT * FROM playback_history ORDER BY playedAt ASC, id ASC")
+    fun observeAll(): Flow<List<PlaybackHistoryEntity>>
+
     @Insert
     suspend fun insert(history: PlaybackHistoryEntity): Long
 
