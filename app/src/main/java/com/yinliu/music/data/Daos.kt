@@ -101,6 +101,9 @@ interface HistoryDao {
     @Query("SELECT * FROM playback_history ORDER BY playedAt ASC, id ASC")
     fun observeAll(): Flow<List<PlaybackHistoryEntity>>
 
+    @Query("SELECT * FROM playback_history ORDER BY playedAt ASC, id ASC")
+    suspend fun getAll(): List<PlaybackHistoryEntity>
+
     @Insert
     suspend fun insert(history: PlaybackHistoryEntity): Long
 
@@ -109,4 +112,71 @@ interface HistoryDao {
 
     @Query("DELETE FROM playback_history")
     suspend fun clear()
+}
+
+@Dao
+interface ListeningNotesDao {
+    @Query("SELECT * FROM monthly_listening_notes ORDER BY year DESC, month DESC")
+    fun observeMonthly(): Flow<List<MonthlyNoteEntity>>
+
+    @Query("SELECT * FROM yearly_listening_notes ORDER BY year DESC")
+    fun observeYearly(): Flow<List<YearlyNoteEntity>>
+
+    @Query("SELECT * FROM monthly_listening_notes ORDER BY year ASC, month ASC")
+    suspend fun getAllMonthly(): List<MonthlyNoteEntity>
+
+    @Query("SELECT * FROM yearly_listening_notes ORDER BY year ASC")
+    suspend fun getAllYearly(): List<YearlyNoteEntity>
+
+    /** 用原始历史精确重建一个本地自然月，重复调用幂等，不会漏计或双计同一事件。 */
+    @Query(
+        """
+        INSERT OR REPLACE INTO monthly_listening_notes(year, month, playCount, uniqueTracks, uniqueArtists, updatedAt)
+        SELECT CAST(strftime('%Y', playedAt / 1000, 'unixepoch', 'localtime') AS INTEGER),
+               CAST(strftime('%m', playedAt / 1000, 'unixepoch', 'localtime') AS INTEGER),
+               COUNT(*), COUNT(DISTINCT songUri), COUNT(DISTINCT artist), :updatedAt
+        FROM playback_history
+        WHERE playedAt >= :fromMillis AND playedAt < :toMillis
+        GROUP BY 1, 2
+        """
+    )
+    suspend fun rebuildMonth(fromMillis: Long, toMillis: Long, updatedAt: Long)
+
+    /** 用原始历史精确重建一个本地自然年；只保留实际有播放的年份。 */
+    @Query(
+        """
+        INSERT OR REPLACE INTO yearly_listening_notes(year, playCount, activeMonths, updatedAt)
+        SELECT CAST(strftime('%Y', playedAt / 1000, 'unixepoch', 'localtime') AS INTEGER),
+               COUNT(*), COUNT(DISTINCT CAST(strftime('%m', playedAt / 1000, 'unixepoch', 'localtime') AS INTEGER)),
+               :updatedAt
+        FROM playback_history
+        WHERE playedAt >= :fromMillis AND playedAt < :toMillis
+        GROUP BY 1
+        """
+    )
+    suspend fun rebuildYear(fromMillis: Long, toMillis: Long, updatedAt: Long)
+
+    @Query("DELETE FROM monthly_listening_notes")
+    suspend fun clearMonthly()
+
+    @Query("DELETE FROM yearly_listening_notes")
+    suspend fun clearYearly()
+}
+
+@Dao
+interface AnalysisReportDao {
+    @Query("SELECT * FROM analysis_reports ORDER BY generatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<AnalysisReportEntity>>
+
+    @Query("SELECT * FROM analysis_reports ORDER BY generatedAt DESC, id DESC")
+    suspend fun getAll(): List<AnalysisReportEntity>
+
+    @Query("SELECT * FROM analysis_reports WHERE id = :id LIMIT 1")
+    suspend fun get(id: Long): AnalysisReportEntity?
+
+    @Insert
+    suspend fun insert(report: AnalysisReportEntity): Long
+
+    @Query("DELETE FROM analysis_reports WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
 }

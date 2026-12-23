@@ -204,7 +204,7 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
                 if (showSettings) {
                     SettingsScreen(vm, onBack = { showSettings = false }, onOpenStats = { showSettings = false; showStats = true })
                 } else if (showStats) {
-                    StatsScreen(vm, onBack = { showStats = false })
+                    StatsScreen(vm, onBack = { showStats = false }, onOpenAiSettings = { showStats = false; showSettings = true })
                 } else if (selectedPlaylistId != null) {
                     PlaylistDetailScreen(vm, selectedPlaylistId!!, onBack = { selectedPlaylistId = null }, onOpenPlayer = { showPlayer = true })
                 } else when (selectedTab) {
@@ -253,7 +253,7 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
         AlertDialog(
             onDismissRequest = { showClearHistory = false },
             title = { Text("清空全部播放历史？") },
-            text = { Text("共 ${history.size} 条记录。清空后不可恢复，不影响歌单与本地 MP3 文件。") },
+            text = { Text("共 ${history.size} 条记录。清空后不可恢复，也不影响歌单与本地 MP3 文件；已生成的分析报告永久保留，统计中的月记与年记会随历史清空。") },
             confirmButton = { TextButton(onClick = { vm.clearHistory(); showClearHistory = false }) { Text("清空", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { showClearHistory = false }) { Text("取消") } }
         )

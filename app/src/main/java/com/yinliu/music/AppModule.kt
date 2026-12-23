@@ -3,6 +3,7 @@ package com.yinliu.music
 import android.content.Context
 import androidx.room.Room
 import com.yinliu.music.data.MusicDatabase
+import com.yinliu.music.data.MIGRATION_1_2
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -19,7 +20,7 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MusicDatabase =
         Room.databaseBuilder(context, MusicDatabase::class.java, "yinliu_music.db")
-            .fallbackToDestructiveMigration()
+            .addMigrations(MIGRATION_1_2)
             .build()
 
 }

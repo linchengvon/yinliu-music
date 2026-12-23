@@ -1,4 +1,4 @@
-name: Android CI · XINLE Public 1.3.0
+name: Android CI · XINLE Public 1.4.0
 
 on:
   push:
@@ -25,7 +25,7 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - name: XINLE 1.3.0 public unit tests, lint, debug and unsigned release builds
+      - name: XINLE 1.4.0 public unit tests, lint, debug and unsigned release builds
         run: |
           chmod +x gradlew
           ./gradlew :app:testPublicDebugUnitTest :app:lintPublicDebug :app:assemblePublicDebug :app:assemblePublicRelease --no-daemon --console=plain
