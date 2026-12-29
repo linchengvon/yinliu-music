@@ -73,7 +73,13 @@ class MetadataRepository @Inject constructor(
     suspend fun hasApplied(uri: String): Boolean =
         candidateDao.getAll().any { it.songUri == uri && it.status == TagCandidateEntity.STATUS_APPLIED }
 
-    suspend fun recordFailed(source: MetadataSourceInfo, uri: String, origin: String, message: String): Long {
+    suspend fun recordFailed(
+        source: MetadataSourceInfo,
+        uri: String,
+        origin: String,
+        message: String,
+        descriptionLimit: Int = 1200
+    ): Long {
         val now = System.currentTimeMillis()
         val safe = MetadataProtocol.cleanForStorage(message, 500)
         val existing = candidateDao.getAll().firstOrNull {
@@ -88,7 +94,7 @@ class MetadataRepository @Inject constructor(
                 origin = origin, songUri = uri, fileName = source.fileName,
                 originalTitle = source.title, originalArtist = source.artist, originalAlbum = source.album,
                 sourceTitle = source.sourceTitle, sourceCreator = source.sourceCreator,
-                sourceDescription = MetadataProtocol.cleanForStorage(source.sourceDescription, 1200),
+                sourceDescription = MetadataProtocol.cleanForStorage(source.sourceDescription, descriptionLimit),
                 sourcePart = source.partTitle, scanTreeUri = null,
                 status = TagCandidateEntity.STATUS_FAILED, errorMessage = safe, createdAt = now, updatedAt = now
             )
@@ -97,7 +103,8 @@ class MetadataRepository @Inject constructor(
 
     suspend fun saveProposal(
         source: MetadataSourceInfo, uri: String, origin: String, scanTreeUri: String?,
-        proposal: MetadataProposal
+        proposal: MetadataProposal,
+        descriptionLimit: Int = 1200
     ): Long {
         val now = System.currentTimeMillis()
         val existing = candidateDao.getAll().firstOrNull {
@@ -108,7 +115,7 @@ class MetadataRepository @Inject constructor(
             id = existing?.id ?: 0, origin = origin, songUri = uri, fileName = source.fileName,
             originalTitle = source.title, originalArtist = source.artist, originalAlbum = source.album,
             sourceTitle = source.sourceTitle, sourceCreator = source.sourceCreator,
-            sourceDescription = MetadataProtocol.cleanForStorage(source.sourceDescription, 1200),
+            sourceDescription = MetadataProtocol.cleanForStorage(source.sourceDescription, descriptionLimit),
             sourcePart = source.partTitle, scanTreeUri = scanTreeUri,
             proposedTitle = proposal.title, proposedArtist = proposal.artist, proposedAlbum = proposal.album,
             confidence = proposal.confidence, evidence = proposal.evidence, sourceNote = proposal.sourceNote,
@@ -137,18 +144,32 @@ class MetadataRepository @Inject constructor(
      * when [allowOverwrite] is explicitly true. On write failure the candidate stays retryable
      * and nothing is marked applied; the file writer itself guards partial publication.
      */
-    suspend fun applyCandidate(candidateId: Long, allowOverwrite: Boolean = false, operationId: String = UUID.randomUUID().toString()): MetadataApplyResult = withContext(Dispatchers.IO) {
+    suspend fun applyCandidate(
+        candidateId: Long,
+        allowOverwrite: Boolean = false,
+        operationId: String = UUID.randomUUID().toString(),
+        approvedDecision: MetadataDecision? = null
+    ): MetadataApplyResult = withContext(Dispatchers.IO) {
         val c = candidateDao.get(candidateId) ?: return@withContext MetadataApplyResult(false, "提案不存在")
         if (c.status == TagCandidateEntity.STATUS_APPLIED) return@withContext MetadataApplyResult(false, "该提案已写入，不会重复覆盖", candidateId)
         if (c.status == TagCandidateEntity.STATUS_DISMISSED) return@withContext MetadataApplyResult(false, "该提案已忽略", candidateId)
         if (c.status == TagCandidateEntity.STATUS_FAILED) return@withContext MetadataApplyResult(false, "这是失败的识别记录，请先重试识别", candidateId)
+        if (approvedDecision != null) {
+            if (c.origin != TagCandidateEntity.ORIGIN_DOWNLOAD) {
+                return@withContext MetadataApplyResult(false, "该写入策略仅适用于下载音频", candidateId)
+            }
+            if (approvedDecision.action != MetadataAction.APPLY) {
+                return@withContext MetadataApplyResult(false, approvedDecision.reason.ifBlank { "该提案未通过写入策略" }, candidateId)
+            }
+        }
         val proposal = MetadataProposal(c.proposedTitle, c.proposedArtist, c.proposedAlbum, c.confidence, c.evidence, c.sourceNote, c.inferenceOnly, c.needsReview)
         val isLocal = c.origin == TagCandidateEntity.ORIGIN_LOCAL
         val current = if (isLocal) songDao.get(c.songUri) else null
         val baseTitle = current?.title ?: c.originalTitle
         val baseArtist = current?.artist ?: c.originalArtist
         val baseAlbum = current?.album ?: c.originalAlbum
-        val decision = MetadataProtocol.decide(baseTitle, baseArtist, baseAlbum, proposal, allowOverwrite, autoMode = false)
+        val decision = approvedDecision
+            ?: MetadataProtocol.decide(baseTitle, baseArtist, baseAlbum, proposal, allowOverwrite, autoMode = false)
         if (decision.action != MetadataAction.APPLY) {
             return@withContext MetadataApplyResult(false, decision.reason, candidateId)
         }

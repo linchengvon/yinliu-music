@@ -11,6 +11,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import com.yinliu.music.extension.MusicExtension
+import com.yinliu.music.extension.DownloadedMetadataProcessor
 import dagger.multibindings.Multibinds
 import javax.inject.Singleton
 
@@ -32,4 +33,7 @@ object AppModule {
 abstract class ExtensionsModule {
     @Multibinds
     abstract fun musicExtensions(): Set<MusicExtension>
+
+    @Multibinds
+    abstract fun downloadedMetadataProcessors(): Set<DownloadedMetadataProcessor>
 }

@@ -322,7 +322,7 @@ private fun EmptyCandidateCard(title: String, body: String) {
 @Composable
 private fun CandidateCard(item: TagCandidateEntity, overwrite: Boolean, busy: Boolean, vm: MainViewModel) {
     val colors = MaterialTheme.colorScheme
-    val source = if (item.origin == TagCandidateEntity.ORIGIN_DOWNLOAD) "B站音频" else "本地 MP3"
+    val source = if (item.origin == TagCandidateEntity.ORIGIN_DOWNLOAD) "下载音频" else "本地 MP3"
     Surface(shape = RoundedCornerShape(22.dp), color = colors.surface, border = androidx.compose.foundation.BorderStroke(1.dp, if (item.autoEligible) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.6f))) {
         Column(Modifier.fillMaxWidth().padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -425,7 +425,7 @@ private fun BackupCard(item: TagEditBackupEntity) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Restore, null, tint = colors.primary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (item.origin == TagCandidateEntity.ORIGIN_DOWNLOAD) "B站音频 · 原始标签" else "本地 MP3 · 原始标签", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+                Text(if (item.origin == TagCandidateEntity.ORIGIN_DOWNLOAD) "下载音频 · 原始标签" else "本地 MP3 · 原始标签", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
                 Spacer(Modifier.weight(1f))
                 Text(backupTimeFormatter.format(Instant.ofEpochMilli(item.appliedAt)), fontSize = 10.sp, color = colors.onSurfaceVariant)
             }
@@ -447,7 +447,7 @@ private fun AppliedCard(item: TagCandidateEntity) {
                 Text(item.proposedTitle.ifBlank { item.originalTitle }.take(48), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${item.proposedArtist.ifBlank { item.originalArtist }} · ${item.proposedAlbum.ifBlank { item.originalAlbum }}", fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(if (item.origin == TagCandidateEntity.ORIGIN_DOWNLOAD) "B站 M4A" else "本地 MP3", fontSize = 10.sp, color = colors.onSurfaceVariant)
+            Text(if (item.origin == TagCandidateEntity.ORIGIN_DOWNLOAD) "下载 M4A" else "本地 MP3", fontSize = 10.sp, color = colors.onSurfaceVariant)
         }
     }
 }
