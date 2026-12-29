@@ -53,12 +53,13 @@ app/src/main/java/com/yinliu/music/
 │   ├── AiConfig.kt / EncryptedAiConfigStore.kt     配置、校验与 Keystore 加密存储
 │   ├── SummaryProtocol.kt / WoleSummaryClient.kt   OpenAI 兼容单次请求与受限响应解析
 │   ├── SummaryPromptBuilder.kt                     旧版仅次数的简单总结（兼容）
-│   └── PromptTemplates.kt                          只读默认、本地自定义与渲染边界
+│   ├── PromptTemplates.kt                          只读默认、本地自定义与渲染边界
+│   └── MetadataEnrichment.kt / MetadataWebSearch.kt  标签协议与 iTunes 真实候选核对
 ├── data/                  Models / Daos / MusicDatabase / Migrations / Repository 等
 ├── playback/              ExoPlayer 服务、会话与通知
 ├── ui/                    MusicApp、StatsScreen、AnalysisReportsScreen、PlayerScreen 等
 extension-api/              中性的可选扩展契约，不含在线下载实现
-app/schemas/                Room schema v1、v2 供迁移审计
+app/schemas/                Room schema v1、v2、v3 供迁移审计
 docs/PRIVACY.md             中文隐私说明
 ```
 
