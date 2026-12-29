@@ -1,6 +1,23 @@
 # 心乐 XINLE 公开版 · 验收报告
 
-## 1.6.2 验收（2026-12-29）
+## 1.7.0 验收（2026-12-29）
+
+当前公开版本为 `1.7.0-public`（`versionName 1.7.0`、`versionCode 13`，`applicationId com.yinliu.music.public`）。这是版本／文档同步与共享隐私说明更新；公开版没有增加下载、保存 B 站 Cookie、歌手判断或下载后自动识别入口。
+
+| 项目 | 1.7.0 实测 |
+| --- | --- |
+| 公开签名 APK | `xinle-public-1.7.0.apk`，**15,492,669 字节**，SHA-256 `a6b27117adec5a714dd7e96daf15f3585892fb69cc0d84b0b5127776ae2fcb11` |
+| 校验清单 | `SHA256SUMS-xinle-public-v1.7.0.txt`，89 字节，SHA-256 `e5a7e8cc033ca5b169627cf89eee3a8da856b125fb1767f197e13f1d23368b8a` |
+| 签名与对齐 | APK Signature Scheme v2 验证通过；`zipalign -P 16 -c -v 4` 成功；与 1.6.2 相同的发布证书，仓库不含私钥或口令 |
+| 应用标识 | `com.yinliu.music.public` / `1.7.0-public`，`versionCode 13`，应用显示名为心乐 |
+| 自动化 | `testPublicReleaseUnitTest` **96 项**：94 通过、0 failure、0 error、2 项需真实联网开关跳过；`lintPublicRelease`、`assemblePublicRelease` 构建成功 |
+| 权限与隔离 | 公开签名 APK 合并清单仍恰为 8 项；没有新增权限、网络端点或数据上传路径，下载、Cookie 保存与只读歌手判断的私有实现不进入公开源码或 APK |
+
+- **同步范围**：版本号、公开文档、共享隐私说明和 CI 标签。公开版继续保留本地曲库、播放、歌单、统计、提示词、音频筛选与经审核的元数据能力；本版未把私有完整版的下载或歌手判断功能移植到公开版。
+- **验证边界**：公开版测试数不是完整版测试数；完整版 112 项及其私有功能的实机结果仅记在私有验收报告。1.7.0 的公开 APK 重新完成签名、对齐、权限与清单审计；不将 1.6.2 的构建哈希或私有功能截图当作本次公开包证据。
+- **发布记录**：最终主分支 CI 与 GitHub Release 资产回读结果在发布完成后写入私有双仓发布文档；公开发布只上传签名 APK 与校验清单，不上传私有 APK、日志或签名材料。
+
+## 1.6.2 历史验收（2026-12-29 · 已归档）
 
 当前版本：`1.6.2-public`（基础 `versionName 1.6.2`，`versionCode 12`，`applicationId com.yinliu.music.public`）。本报告记录公开版共享的元数据检索修复与最终公开包验收；以下旧版内容仅作历史保留。
 
