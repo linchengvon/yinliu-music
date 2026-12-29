@@ -1,4 +1,4 @@
-# 心乐 XINLE · 公开版 1.6.2
+# 心乐 XINLE · 公开版 1.7.0
 
 [![Android CI](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml)
 
@@ -6,10 +6,11 @@
 
 > 本地音乐，由你掌握。**心乐 XINLE** 是一套面向 Android 8.0+ 的本地优先音乐播放器：Jetpack Compose + Material 3、Media3 / ExoPlayer、MediaSessionService、Room 与 Hilt。
 
-本仓库是**心乐 XINLE 公开版 1.6.2** 的源码：保留本地曲库、播放、歌单与重复队列、历史、统计、主题、导入和标签编辑，包含**月记／年记、可控提示词、持久区间 AI 报告、音频筛选和 AI 标签管家、真实网页证据与系统授权写回**。公开版合并清单含 `INTERNET` 与 `ACCESS_NETWORK_STATE`，仅连接用户配置的 AI 端点及用户开启标签联网搜索时的 Apple iTunes 公开音乐目录（目录无可用命中时回退百度／必应网页摘要）；没有广告、第三方遥测、账号云同步、远程图片或在线音频下载扩展。1.6.2 的“下载完成后自动识别歌名／歌手／专辑”只属于私有完整版，本仓库与公开 APK 不含该下载功能、触发入口或相关提示词。
+本仓库是**心乐 XINLE 公开版 1.7.0** 的源码：保留本地曲库、播放、歌单与重复队列、历史、统计、主题、导入和标签编辑，包含**月记／年记、可控提示词、持久区间 AI 报告、音频筛选和 AI 标签管家、真实网页证据与系统授权写回**。公开版合并清单含 `INTERNET` 与 `ACCESS_NETWORK_STATE`，仅连接用户配置的 AI 端点及用户开启标签联网搜索时的 Apple iTunes 公开音乐目录（目录无可用命中时回退百度／必应网页摘要）；没有广告、第三方遥测、账号云同步、远程图片或在线音频下载扩展。1.7.0 的 Cookie 保存修复、下载文件名加固、歌手下拉/只读歌手判断和下载后自动识别均只属于私有完整版，本仓库与公开 APK 不含这些入口、提示词或模块；公开版本次同步版本号、共享隐私说明与文档。
 
 ## 功能一览
 
+- **1.7.0 版本同步**：`versionName 1.7.0-public` / `versionCode 13`，合并清单仍恰为 8 项权限。公开代码与 1.6.2 的已验证功能一致；完整版的 Cookie 加密修复、文件名 UTF-8 字节加固与文件名下只读歌手判断不进入公开构建。
 - **曲库与导入**：启动不自动扫描；用户点击刷新或扫描后才申请音频权限并读取 MediaStore 与应用专属 Music 目录的 `.mp3`／`.m4a`。可用「导入文件夹」经 SAF + DocumentFile 递归导入并持久化授权，按 URI 去重。
 - **播放与歌单**：Media3 单一 ExoPlayer 实例、MediaSession 系统通知／锁屏控制；支持顺序、列表循环、单曲循环、随机与进度调节。同一首歌可多次加入歌单，每次出现是独立自增 `queueItemId`；当前队列可任意行长按拖动、在下方插入、复制到末尾与按出现项删除。播放记录仅在真正开始播放时写入，暂停、继续、拖动不重复计数。
 - **主题与本地标签**：浅色／深色／跟随系统三种主题，默认跟随系统；原创本地 Adaptive Icon；播放页或曲库编辑 MP3 ID3 标签，先写私有缓存回读核实，再按授权写回并触发媒体扫描。内嵌封面解码缓存本地，无远程图片。
@@ -25,10 +26,10 @@
 
 ## 版本、权限与安装
 
-- 显示名 **心乐 / XINLE**；公开版 `applicationId com.yinliu.music.public`，`versionName 1.6.2-public`（基础 `1.6.2`），`versionCode 12`，`minSdk 26`，`targetSdk 35`。包名与工程代号为兼容既有安装及历史数据保留。
-- 1.6.2 公开签名包与校验值通过 [Releases](https://github.com/linchengvon/yinliu-music/releases) 发布；实际字节数、SHA-256、签名／对齐校验与验收范围以 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 对应 1.6.2 记录为准。不要下载未知来源或重签包。
+- 显示名 **心乐 / XINLE**；公开版 `applicationId com.yinliu.music.public`，`versionName 1.7.0-public`（基础 `1.7.0`），`versionCode 13`，`minSdk 26`，`targetSdk 35`。包名与工程代号为兼容既有安装及历史数据保留。
+- 1.7.0 公开签名包与校验值通过 [Releases](https://github.com/linchengvon/yinliu-music/releases) 发布；实际字节数、SHA-256、签名／对齐校验与验收范围以 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 对应 1.7.0 记录为准。不要下载未知来源或重签包。
 
-公开版 1.6.2 最终合并清单仍恰为 8 项：7 项平台权限与 AndroidX 自动生成的签名级内部权限。
+公开版 1.7.0 最终合并清单仍恰为 8 项：7 项平台权限与 AndroidX 自动生成的签名级内部权限。
 
 | 权限 | 用途 |
 | --- | --- |

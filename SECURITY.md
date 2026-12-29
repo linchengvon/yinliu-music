@@ -2,7 +2,7 @@
 
 ## 支持范围与报告方式
 
-本仓库维护 **心乐 XINLE 公开版** `1.6.2`（`versionName 1.6.2-public`，`versionCode 12`，`applicationId com.yinliu.music.public`）。旧版本仅在核对相应历史报告时参考。请通过本仓库 **Security → Report a vulnerability** 私密报告，附受影响版本、Android 版本、简要复现、最小样本与脱敏日志。不要公开粘贴 API Key、签名材料、token、Cookie、真实媒体库路径或个人数据。若 Key 可能泄露，先在对应 AI 服务吊销并轮换，再清除本机配置。
+本仓库维护 **心乐 XINLE 公开版** `1.7.0`（`versionName 1.7.0-public`，`versionCode 13`，`applicationId com.yinliu.music.public`）。旧版本仅在核对相应历史报告时参考。请通过本仓库 **Security → Report a vulnerability** 私密报告，附受影响版本、Android 版本、简要复现、最小样本与脱敏日志。不要公开粘贴 API Key、签名材料、token、Cookie、真实媒体库路径或个人数据。若 Key 可能泄露，先在对应 AI 服务吊销并轮换，再清除本机配置。
 
 本应用本地优先，无账号、云同步、广告、远程封面或第三方遥测。它有可选的 OpenAI 兼容 AI 报告与 AI 标签核对能力，因而非零网络权限包；模型请求只连接用户自选端点，标签核对开启“联网搜索”时由客户端优先查询 Apple iTunes 公开音乐目录，无可用命中时回退百度／必应公开网页。不含第三方在线音频下载实现。
 
@@ -28,7 +28,7 @@
 ## 供应链、依赖与发布门禁
 
 - 依赖来自 Google Maven／Maven Central，第三方 CI Action 固定提交 SHA，工作流权限 `contents: read`，不持发布私钥、不调用真实 AI 服务。公开源码以干净线性历史发布，由私有开发源脱敏导出、审计并独立重建；公开历史不得含私有扩展、真实密钥、签名材料或内部审计证据。
-- 发布物只从本仓库 Releases 获取。每个版本需经私有单测、Lint、双版构建、签名与对齐验证、公开清单／历史隔离审计；具体已完成证据及剩余风险见 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 与 [`docs/PUBLISHING.md`](docs/PUBLISHING.md)。历史版本结论不自动覆盖 1.6.2。
+- 发布物只从本仓库 Releases 获取。每个版本需经私有单测、Lint、双版构建、签名与对齐验证、公开清单／历史隔离审计；具体已完成证据及剩余风险见 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 与 [`docs/PUBLISHING.md`](docs/PUBLISHING.md)。历史版本结论不自动覆盖 1.7.0。1.7.0 公开版仅同步版本号、文档与共享隐私说明；未增加权限、网络端点或数据流，完整版独有的 Cookie、下载和歌手判断代码不进入公开构建。
 
 ## 已知风险与未覆盖范围
 
