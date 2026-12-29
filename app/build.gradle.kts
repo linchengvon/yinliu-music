@@ -25,8 +25,8 @@ android {
         applicationId = "com.yinliu.music"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.6.0"
+        versionCode = 11
+        versionName = "1.6.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -119,13 +119,14 @@ configurations.configureEach {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
-val distVersion = "1.6.0"
+val distVersion = "1.6.1"
 val distDirectory = rootProject.layout.projectDirectory.dir("dist")
 
 tasks.register<Copy>("distPublicRelease") {
     group = "release"
     description = "Builds the signed public release and exports the distributably named APK."
     dependsOn("assemblePublicRelease")
+    inputs.property("distVersion", distVersion)
     from(layout.buildDirectory.file("outputs/apk/public/release/app-public-release.apk"))
     into(distDirectory)
     rename { "xinle-public-$distVersion.apk" }

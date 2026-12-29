@@ -21,7 +21,14 @@ data class DownloadedAudioMetadata(
 sealed interface DownloadedMetadataOutcome {
     data object Ignored : DownloadedMetadataOutcome
     data class ProcessingFailed(val message: String) : DownloadedMetadataOutcome
-    data class PendingConfirmation(val candidateId: Long, val confidence: Double, val inferenceOnly: Boolean) : DownloadedMetadataOutcome
+    data class PendingConfirmation(
+        val candidateId: Long,
+        val confidence: Double,
+        val inferenceOnly: Boolean,
+        val title: String = "",
+        val artist: String = "",
+        val album: String = ""
+    ) : DownloadedMetadataOutcome
     data class AutoApplied(val candidateId: Long, val title: String, val artist: String, val album: String) : DownloadedMetadataOutcome
 }
 
