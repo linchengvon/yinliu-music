@@ -115,3 +115,65 @@ data class AnalysisReportEntity(
     val modelName: String,
     val templateVersion: String
 )
+
+/**
+ * AI 标签识别提案。原始元数据、模型建议与证据分开保存；提议绝不直接等于已写入。
+ * `status`: PENDING / APPLIED / DISMISSED / FAILED。`origin`: LOCAL / DOWNLOAD。
+ */
+@Entity(tableName = "tag_candidates", indices = [Index("songUri"), Index("status"), Index("createdAt")])
+data class TagCandidateEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val origin: String,
+    val songUri: String,
+    val fileName: String,
+    val originalTitle: String,
+    val originalArtist: String,
+    val originalAlbum: String,
+    val sourceTitle: String = "",
+    val sourceCreator: String = "",
+    val sourceDescription: String = "",
+    val sourcePart: String = "",
+    val scanTreeUri: String? = null,
+    val proposedTitle: String = "",
+    val proposedArtist: String = "",
+    val proposedAlbum: String = "",
+    val confidence: Double = 0.0,
+    val evidence: String = "",
+    val sourceNote: String = "",
+    val inferenceOnly: Boolean = true,
+    val needsReview: Boolean = true,
+    val status: String = STATUS_PENDING,
+    val errorMessage: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    val autoEligible: Boolean get() = !inferenceOnly && !needsReview && confidence >= 0.85 && evidence.isNotBlank()
+
+    companion object {
+        const val ORIGIN_LOCAL = "LOCAL"
+        const val ORIGIN_DOWNLOAD = "DOWNLOAD"
+        const val STATUS_PENDING = "PENDING"
+        const val STATUS_APPLIED = "APPLIED"
+        const val STATUS_DISMISSED = "DISMISSED"
+        const val STATUS_FAILED = "FAILED"
+    }
+}
+
+/** 每次 AI 写入前的原始标签与写入后的标签；operationId 相同的行可作为一个批次撤销。 */
+@Entity(tableName = "tag_edit_backups", indices = [Index("operationId"), Index("undone"), Index("appliedAt")])
+data class TagEditBackupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val operationId: String,
+    val origin: String,
+    val songUri: String,
+    val originalTitle: String,
+    val originalArtist: String,
+    val originalAlbum: String,
+    val appliedTitle: String,
+    val appliedArtist: String,
+    val appliedAlbum: String,
+    val scanTreeUri: String? = null,
+    val appliedAt: Long = System.currentTimeMillis(),
+    val undone: Boolean = false,
+    val undoneAt: Long? = null
+)

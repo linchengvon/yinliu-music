@@ -81,6 +81,7 @@ fun SongRow(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    supportingContent: (@Composable () -> Unit)? = null,
     highlighted: Boolean = false
 ) {
     Row(
@@ -106,6 +107,10 @@ fun SongRow(
                 "${song.artist} · ${song.album}", maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
             )
+            if (supportingContent != null) {
+                Spacer(Modifier.height(5.dp))
+                supportingContent()
+            }
         }
         if (trailing != null) {
             Spacer(Modifier.width(6.dp))

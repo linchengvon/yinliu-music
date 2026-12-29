@@ -15,6 +15,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.yinliu.music.data.MusicRepository
+import com.yinliu.music.data.MetadataRepository
+import com.yinliu.music.data.TagCandidateEntity
+import com.yinliu.music.data.TagEditBackupEntity
 import com.yinliu.music.data.AnalysisReportEntity
 import com.yinliu.music.data.MonthlyNoteEntity
 import com.yinliu.music.data.YearlyNoteEntity
@@ -29,16 +32,23 @@ import com.yinliu.music.ai.OpenAiCompatibleSummaryClient
 import com.yinliu.music.ai.SummaryPeriod
 import com.yinliu.music.ai.SummaryPromptBuilder
 import com.yinliu.music.ai.SummaryResult
+import com.yinliu.music.ai.MetadataProtocol
+import com.yinliu.music.ai.MetadataSearchResult
+import com.yinliu.music.ai.MetadataSourceInfo
+import com.yinliu.music.ai.MetadataWebSearchClient
 import com.yinliu.music.ai.PromptTemplateDefaults
 import com.yinliu.music.ai.PromptTemplateRules
 import com.yinliu.music.ai.PromptTemplateStore
 import com.yinliu.music.domain.AnalysisRange
+import com.yinliu.music.domain.AudioFilterMode
+import com.yinliu.music.domain.AudioLibraryPolicy
+import com.yinliu.music.domain.audioFolderName
 import com.yinliu.music.domain.ListeningStats
 import com.yinliu.music.domain.ListeningStatsCalculator
 import com.yinliu.music.domain.ListeningJournal
 import com.yinliu.music.domain.MonthKey
-import com.yinliu.music.extension.AudioLibraryEvents
 import com.yinliu.music.extension.MusicExtension
+import com.yinliu.music.extension.AudioLibraryEvents
 import com.yinliu.music.playback.PlaybackCommands
 import com.yinliu.music.playback.PlaybackService
 import com.yinliu.music.ui.theme.ThemeMode
@@ -57,6 +67,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,6 +93,15 @@ data class PlayerUi(
 
 data class PendingTagEdit(val uri: String, val title: String, val artist: String, val album: String)
 
+data class MetadataScanUi(
+    val running: Boolean = false,
+    val completed: Int = 0,
+    val total: Int = 0,
+    val currentTitle: String = "",
+    val error: String? = null,
+    val message: String? = null
+)
+
 sealed interface UiEvent {
     data class Message(val text: String) : UiEvent
     data class LaunchWritePermission(val sender: IntentSender) : UiEvent
@@ -89,6 +112,7 @@ sealed interface UiEvent {
 class MainViewModel @Inject constructor(
     application: Application,
     private val repository: MusicRepository,
+    private val metadataRepository: MetadataRepository,
     extensionBindings: Set<@JvmSuppressWildcards MusicExtension>,
     @Suppress("UNUSED_PARAMETER") savedStateHandle: SavedStateHandle
 ) : AndroidViewModel(application) {
@@ -96,6 +120,9 @@ class MainViewModel @Inject constructor(
     val extensions: List<MusicExtension> = extensionBindings.sortedBy { it.id }
 
     val songs: StateFlow<List<SongEntity>> = repository.songs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** 包含被当前规则隐藏的已发现条目，仅供本机“识别与屏蔽”设置管理。 */
+    val allDiscoveredSongs: StateFlow<List<SongEntity>> = repository.allDiscoveredSongs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val audioFilter: StateFlow<AudioLibraryPolicy> = repository.audioFilter
     val history: StateFlow<List<PlaybackHistoryEntity>> = repository.history.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     /** 队列弹层“历史播放”Tab 使用的完整账本（只读）；history 仍供历史页的窗口列表使用。 */
     val allHistory: StateFlow<List<PlaybackHistoryEntity>> = repository.allHistory.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -118,6 +145,10 @@ class MainViewModel @Inject constructor(
         repository.yearlyNotes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val analysisReports: StateFlow<List<AnalysisReportEntity>> =
         repository.analysisReports.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val metadataCandidates: StateFlow<List<TagCandidateEntity>> =
+        metadataRepository.candidates.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val metadataBackups: StateFlow<List<TagEditBackupEntity>> =
+        metadataRepository.activeBackups.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val activePlaylistId: StateFlow<Long?> = repository.activePlaylistId
     val queue: StateFlow<List<QueueRow>> = repository.activePlaylistId.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repository.observeQueue(id)
@@ -149,6 +180,14 @@ class MainViewModel @Inject constructor(
     val aiSummary: StateFlow<String?> = _aiSummary.asStateFlow()
     private val _aiError = MutableStateFlow<String?>(null)
     val aiError: StateFlow<String?> = _aiError.asStateFlow()
+    private val searchPrefs = app.getSharedPreferences("yinliu_ai_search", android.content.Context.MODE_PRIVATE)
+    private val _aiSearchEnabled = MutableStateFlow(searchPrefs.getBoolean("enabled", false))
+    val aiSearchEnabled: StateFlow<Boolean> = _aiSearchEnabled.asStateFlow()
+    private val _metadataUi = MutableStateFlow(MetadataScanUi())
+    val metadataUi: StateFlow<MetadataScanUi> = _metadataUi.asStateFlow()
+    private val _metadataSelectedUri = MutableStateFlow<String?>(null)
+    val metadataSelectedUri: StateFlow<String?> = _metadataSelectedUri.asStateFlow()
+    private var metadataJob: Job? = null
 
     // ---------- 本地分析报告：独立于旧“灵感总结”，避免任一请求污染/覆盖另一方 ----------
     private val templateStore = PromptTemplateStore(app)
@@ -271,6 +310,69 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    // ---------- 本机音频识别范围 ----------
+    fun setAudioFilterMode(mode: AudioFilterMode) {
+        if (audioFilter.value.mode == mode) return
+        val text = when (mode) {
+            AudioFilterMode.EXCLUDE -> "已切换为排除屏蔽：保留全部音频，可按需屏蔽"
+            AudioFilterMode.WHITELIST -> "已切换为文件夹白名单：只保留下方勾选的文件夹"
+        }
+        applyAudioFilter(text) { it.copy(mode = mode) }
+    }
+
+    fun setSongBlocked(song: SongEntity, blocked: Boolean) {
+        applyAudioFilter(if (blocked) "已屏蔽《${song.title}》：不在曲库、歌单和队列中显示" else "已取消屏蔽《${song.title}》，重新纳入识别范围") {
+            it.copy(blockedSongUris = if (blocked) it.blockedSongUris + song.uri else it.blockedSongUris - song.uri)
+        }
+    }
+
+    fun setFolderBlocked(folderKey: String, blocked: Boolean) {
+        val name = audioFolderName(folderKey)
+        applyAudioFilter(if (blocked) "已屏蔽文件夹「$name」" else "已取消屏蔽文件夹「$name」") {
+            it.copy(blockedFolders = if (blocked) it.blockedFolders + folderKey else it.blockedFolders - folderKey)
+        }
+    }
+
+    fun setFolderAllowed(folderKey: String, allowed: Boolean) {
+        val name = audioFolderName(folderKey)
+        applyAudioFilter(if (allowed) "已将「$name」加入白名单" else "已将「$name」移出白名单") {
+            it.copy(allowedFolders = if (allowed) it.allowedFolders + folderKey else it.allowedFolders - folderKey)
+        }
+    }
+
+    fun replaceAllowedFolders(folderKeys: Set<String>) {
+        val text = if (folderKeys.isEmpty()) "已清空白名单，曲库暂为空" else "已将当前全部 ${folderKeys.size} 个文件夹加入白名单"
+        applyAudioFilter(text) { it.copy(allowedFolders = folderKeys) }
+    }
+
+    fun resetAudioFilter() {
+        applyAudioFilter("已恢复默认识别：全部音频重新可见；此前从歌单移除的条目不会自动恢复") {
+            AudioLibraryPolicy().normalized()
+        }
+    }
+
+    private fun applyAudioFilter(successText: String, transform: (AudioLibraryPolicy) -> AudioLibraryPolicy) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { repository.updateAudioFilter(transform) } }
+            result.onSuccess { update ->
+                var stopped = false
+                val c = controller
+                if (c != null && update.removedQueueItemIds.isNotEmpty()) {
+                    val loadedIds = (0 until c.mediaItemCount).mapNotNull { index ->
+                        c.getMediaItemAt(index).mediaId.toLongOrNull()
+                    }
+                    if (loadedIds.any { it in update.removedQueueItemIds }) {
+                        c.stop()
+                        c.clearMediaItems()
+                        refreshPlayer(c)
+                        stopped = true
+                    }
+                }
+                message(successText + if (stopped) "；为移除被屏蔽曲目，当前播放已停止" else "")
+            }.onFailure { message("识别范围更新失败：${it.message ?: "本机存储暂时不可用"}") }
+        }
+    }
+
     fun togglePlayPause() {
         val c = controller ?: return
         if (c.isPlaying) c.pause() else {
@@ -329,7 +431,7 @@ class MainViewModel @Inject constructor(
     // ---------- AI 配置与主动总结 ----------
 
     /** 校验后在本机 Keystore 加密保存；UI 只能看到“已配置”和脱敏地址，不回显 Key。 */
-    fun saveAiConfig(baseUrl: String, apiKey: String, model: String, extraBodyJson: String) {
+    fun saveAiConfig(baseUrl: String, apiKey: String, model: String, extraBodyJson: String, searchEnabled: Boolean? = null) {
         val candidate = AiConfig(baseUrl = baseUrl, apiKey = apiKey, model = model, extraBodyJson = extraBodyJson)
         val invalid = AiConfigRules.validate(candidate)
         if (invalid != null) { message(invalid); return }
@@ -337,6 +439,10 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { aiStore.save(normalized) }.getOrDefault(false) }
             if (ok) {
+                if (searchEnabled != null) {
+                    searchPrefs.edit().putBoolean("enabled", searchEnabled).commit()
+                    _aiSearchEnabled.value = searchEnabled
+                }
                 _aiConfig.value = normalized
                 _aiSummary.value = null
                 _aiError.value = null
@@ -732,7 +838,10 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             _scanning.value = true
             runCatching { withContext(Dispatchers.IO) { repository.scanDevice() } }
-                .onSuccess { message("扫描完成：发现 ${it.size} 首本地音频") }
+                .onSuccess {
+                    val hidden = if (it.hidden > 0) "，其中 ${it.hidden} 首按当前规则隐藏" else ""
+                    message("扫描完成：发现 ${it.visible + it.hidden} 首本地音频，可识别 ${it.visible} 首$hidden")
+                }
                 .onFailure { message("扫描失败：${it.message}") }
             _scanning.value = false
         }
@@ -743,7 +852,10 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             _scanning.value = true
             runCatching { withContext(Dispatchers.IO) { repository.scanTree(treeUri) } }
-                .onSuccess { message("文件夹导入完成：新增或更新 ${it.size} 首音频") }
+                .onSuccess {
+                    val hidden = if (it.hidden > 0) "，其中 ${it.hidden} 首按当前规则隐藏" else ""
+                    message("文件夹导入完成：新增或更新 ${it.visible + it.hidden} 首音频，可识别 ${it.visible} 首$hidden")
+                }
                 .onFailure { message("导入失败：${it.message}") }
             _scanning.value = false
         }
@@ -788,7 +900,262 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    // ---------- AI 标签补全（仅本机 MP3 标签；确认后才写文件） ----------
+
+    fun setAiSearchEnabled(enabled: Boolean) {
+        searchPrefs.edit().putBoolean("enabled", enabled).commit()
+        _aiSearchEnabled.value = enabled
+        message(if (enabled) "已启用元数据联网核对：检查时先向 iTunes Search API 查询曲名/歌手，再把真实候选交给 AI；无结果则按推断处理" else "已关闭联网搜索：AI 缺失信息仅作推断并标记待确认，不自动写入")
+    }
+
+    fun selectMetadataSong(uri: String?) { _metadataSelectedUri.value = uri }
+    fun clearMetadataFeedback() { _metadataUi.update { it.copy(error = null, message = null) } }
+    fun cancelMetadataCheck() {
+        metadataJob?.cancel()
+        _metadataUi.update { it.copy(running = false, currentTitle = "", message = "已取消；尚未请求的歌曲未发送，已保存的提案与备份不受影响") }
+    }
+
+    private fun sourceOf(song: SongEntity, fileName: String) = MetadataSourceInfo(
+        fileName = fileName, title = song.title, artist = song.artist, album = song.album
+    )
+
+    /**
+     * 串行、限速 1 req/s，一次一首。起点是当前曲库；每首结束立即落库，因此取消或失败不会丢掉已完成结果。
+     * 全部检查只挑缺歌手/专辑等可补全的本地 MP3；明确选中的一首允许检查已完整标签，但覆盖已有内容必须显式开启。
+     */
+    fun startMetadataCheck(
+        selectedUris: List<String>? = null,
+        allowOverwrite: Boolean = false
+    ) {
+        if (metadataJob?.isActive == true) return
+        val config = _aiConfig.value
+        if (!_aiLoaded.value) {
+            _metadataUi.update { it.copy(error = "AI 配置仍在加载，请稍后再试；本次未发送任何请求") }
+            return
+        }
+        if (config == null) {
+            _metadataUi.update { it.copy(error = "请先到设置中填写 AI API 配置；本次未发送任何请求，原标签未变") }
+            return
+        }
+        metadataJob = viewModelScope.launch {
+            val snapshot = songs.value.associateBy { it.uri }
+            val picked = selectedUris?.distinct()
+            if (picked != null && picked.isEmpty()) {
+                _metadataUi.update { it.copy(error = "请先选择至少一首本地 MP3，或直接检查全部符合条件的歌曲") }
+                return@launch
+            }
+            if (picked != null && picked.size > 1 && !allowOverwrite) {
+                _metadataUi.update { it.copy(error = "批量覆盖已有标签需勾选覆盖开关；也可以只选一首明确确认") }
+                return@launch
+            }
+            val work = mutableListOf<MetadataWork>()
+            for (uri in picked ?: snapshot.keys.toList()) {
+                val song = snapshot[uri] ?: continue
+                val name = withContext(Dispatchers.IO) { metadataRepository.displayName(song.uri) }
+                if (!metadataRepository.isMp3(song.uri, name)) continue
+                val missing = song.artist.isBlank() || song.album.isBlank() || song.title.isBlank() ||
+                    song.title.startsWith("未知") || song.title.startsWith("录音") || song.title.startsWith("Audio")
+                if (picked == null && !missing) continue
+                if (picked != null && !missing && !allowOverwrite) {
+                    _metadataUi.update { it.copy(error = "所选歌曲标签已完整；如需重新核对或覆盖请开启“允许覆盖已有字段”，本次未发送请求") }
+                    return@launch
+                }
+                work += MetadataWork(sourceOf(song, name), song.uri, TagCandidateEntity.ORIGIN_LOCAL, null)
+            }
+            if (work.isEmpty()) {
+                _metadataUi.update { it.copy(error = if (picked == null) "没有找到需要补全的本地 MP3；录音与非 MP3 不在检查范围" else "所选文件不是可补全的本地 MP3，本次未发送请求") }
+                return@launch
+            }
+            runMetadataWork(config, work, allowOverwrite, picked != null)
+        }
+    }
+
+    /** “待确认”卡片里的单曲重试仅用于失败记录；成功过的提案不会重复提交。 */
+    fun retryMetadataCandidate(candidateId: Long) {
+        if (metadataJob?.isActive == true) return
+        val config = _aiConfig.value
+        if (!_aiLoaded.value || config == null) {
+            _metadataUi.update { it.copy(error = "请先到设置中填写 AI API 配置；原记录与标签均未改变") }
+            return
+        }
+        metadataJob = viewModelScope.launch {
+            val old = withContext(Dispatchers.IO) { metadataRepository.retryFailed(candidateId) }
+            if (old == null) {
+                _metadataUi.update { it.copy(error = "这条记录不是可重试的失败项") }
+                return@launch
+            }
+            val source = MetadataSourceInfo(old.fileName, old.originalTitle, old.originalArtist, old.originalAlbum,
+                old.sourceTitle, old.sourceCreator, old.sourceDescription, old.sourcePart)
+            val work = listOf(MetadataWork(source, old.songUri, old.origin, old.scanTreeUri))
+            runMetadataWork(config, work, allowOverwrite = false, selectedMode = true)
+        }
+    }
+
+    private suspend fun runMetadataWork(
+        config: AiConfig, work: List<MetadataWork>, allowOverwrite: Boolean, selectedMode: Boolean
+    ) {
+        val client = OpenAiCompatibleSummaryClient()
+        val searchClient = MetadataWebSearchClient()
+        val searchRequested = _aiSearchEnabled.value
+        val system = MetadataProtocol.buildSystemPrompt(allowOverwrite, searchRequested)
+        var failed = 0
+        var proposals = 0
+        var verifiedSearchCount = 0
+        var lastError: String? = null
+        var completed = 0
+        _metadataUi.update { MetadataScanUi(running = true, total = work.size, currentTitle = work.first().source.fileName) }
+        try {
+            for ((index, item) in work.withIndex()) {
+                if (!currentCoroutineContext().isActive) break
+                if (index > 0) delay(1_100)
+                _metadataUi.update { it.copy(currentTitle = item.source.fileName, completed = index) }
+                val search: MetadataSearchResult? = if (searchRequested) {
+                    _metadataUi.update { it.copy(message = "正在联网核对公开目录：${item.source.fileName.take(40)}") }
+                    withContext(Dispatchers.IO) { searchClient.search(item.source) }
+                } else null
+                val user = MetadataProtocol.buildUserPrompt(item.source, allowOverwrite, searchRequested, search)
+                val result = client.summarize(config, system, user)
+                completed = index + 1
+                when (result) {
+                    is SummaryResult.Error -> {
+                        failed++
+                        val clean = MetadataProtocol.cleanForStorage(result.message, 280)
+                        lastError = clean
+                        withContext(Dispatchers.IO) { metadataRepository.recordFailed(item.source, item.uri, item.origin, clean) }
+                    }
+                    is SummaryResult.Success -> {
+                        val proposal = MetadataProtocol.parseResponse(result.content, search).getOrNull()
+                        if (proposal == null) {
+                            failed++
+                            val clean = "AI 响应无法解析或缺少有效的标签字段"
+                            lastError = clean
+                            withContext(Dispatchers.IO) { metadataRepository.recordFailed(item.source, item.uri, item.origin, clean) }
+                            _metadataUi.update { state -> state.copy(completed = completed) }
+                        } else {
+                            if (!proposal.inferenceOnly) verifiedSearchCount++
+                            withContext(Dispatchers.IO) {
+                                metadataRepository.saveProposal(item.source, item.uri, item.origin, item.scanTreeUri, proposal)
+                            }
+                            proposals++
+                            // 本地歌曲始终停在待确认：批量不会因为模型自报高置信度就直接改文件。
+                            _metadataUi.update { it.copy(completed = completed) }
+                        }
+                    }
+                }
+                _metadataUi.update { it.copy(completed = completed) }
+            }
+            _metadataUi.update {
+                it.copy(
+                    running = false, currentTitle = "", error = lastError,
+                    message = if (failed > 0) "检查完成：$proposals 条提案待确认，$failed 首请求或解析失败，原标签保持不变"
+                    else if (searchRequested) "检查完成：$proposals 条待确认（其中 $verifiedSearchCount 条匹配真实联网候选，其余按推断处理），未自动改写任何标签"
+                    else "检查完成：已为 $proposals 首生成待确认提案，未自动改写任何标签"
+                )
+            }
+            if (proposals > 0) {
+                _metadataSelectedUri.value = work.lastOrNull()?.uri
+                message(if (failed > 0) "已完成 $completed/${work.size} 首：$proposals 条待确认，$failed 首失败；未自动写入" else "已完成 $completed 首：$proposals 条提案等你确认，原标签未动")
+            }
+        } catch (e: CancellationException) {
+            _metadataUi.update {
+                it.copy(running = false, currentTitle = "", message = "已取消：完成 ${it.completed}/${it.total}，已完成的结果保留，剩余未发送")
+            }
+            throw e
+        } catch (e: Exception) {
+            _metadataUi.update {
+                it.copy(running = false, currentTitle = "", error = e.message ?: "检查中断")
+            }
+        }
+    }
+
+    fun applyMetadataCandidate(candidateId: Long, allowOverwrite: Boolean) {
+        if (_metadataUi.value.running) return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { metadataRepository.applyCandidate(candidateId, allowOverwrite) }
+            if (result.applied) {
+                controller?.sendCustomCommand(PlaybackCommands.REFRESH_METADATA, Bundle.EMPTY)
+                refreshAfterMetadataWrite(result.candidateId)
+                _metadataUi.update { it.copy(error = null, message = result.message) }
+            } else {
+                _metadataUi.update { it.copy(error = result.message) }
+            }
+        }
+    }
+
+    fun batchConfirmHighConfidence() {
+        if (_metadataUi.value.running) return
+        viewModelScope.launch {
+            val pending = metadataCandidates.value.filter {
+                it.status == TagCandidateEntity.STATUS_PENDING && it.autoEligible
+            }
+            if (pending.isEmpty()) {
+                _metadataUi.update { it.copy(error = "没有同时满足：取得真实联网候选、置信度 ≥85%、有非空证据的待确认项；低置信或推断项必须逐条确认") }
+                return@launch
+            }
+            val operationId = java.util.UUID.randomUUID().toString()
+            _metadataUi.update { it.copy(running = true, total = pending.size, completed = 0, error = null, currentTitle = "正在写入高置信项") }
+            var applied = 0
+            var failed = 0
+            var lastError: String? = null
+            for ((index, item) in pending.withIndex()) {
+                if (!isActive) break
+                val result = withContext(Dispatchers.IO) {
+                    metadataRepository.applyCandidate(item.id, allowOverwrite = false, operationId = operationId)
+                }
+                if (result.applied) applied++ else { failed++; lastError = result.message }
+                _metadataUi.update { it.copy(completed = index + 1) }
+            }
+            controller?.sendCustomCommand(PlaybackCommands.REFRESH_METADATA, Bundle.EMPTY)
+            rescanMetadataOrigins(pending.filter { it.status == TagCandidateEntity.STATUS_PENDING }.map { it.origin to it.scanTreeUri })
+            _metadataUi.update {
+                it.copy(running = false, currentTitle = "", error = lastError,
+                    message = "高置信项已写入 $applied 首，失败 $failed 首；同一批可一次撤回；未确认的字段保持不变")
+            }
+        }
+    }
+
+    fun dismissMetadataCandidate(candidateId: Long) {
+        if (_metadataUi.value.running) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { metadataRepository.dismiss(candidateId) }
+            _metadataUi.update { it.copy(message = "已忽略这条提案，原文件未改") }
+        }
+    }
+
+    fun undoLastMetadataEdit() {
+        if (_metadataUi.value.running) return
+        viewModelScope.launch {
+            _metadataUi.update { it.copy(error = null) }
+            val result = withContext(Dispatchers.IO) { metadataRepository.undoLastAiCompletion() }
+            if (result.restored > 0) {
+                controller?.sendCustomCommand(PlaybackCommands.REFRESH_METADATA, Bundle.EMPTY)
+                rescanMetadataOrigins(metadataBackups.value.map { it.origin to it.scanTreeUri })
+            }
+            _metadataUi.update { it.copy(error = if (result.restored == 0) result.message else null, message = result.message) }
+        }
+    }
+
+    private suspend fun refreshAfterMetadataWrite(candidateId: Long = 0) {
+        rescanMetadataOrigins(emptyList())
+    }
+
+    private suspend fun rescanMetadataOrigins(extra: List<Pair<String, String?>>) {
+        val origins = (metadataCandidates.value.map { it.origin to it.scanTreeUri } + extra).distinct()
+        withContext(Dispatchers.IO) {
+            runCatching { repository.scanDevice() }
+            origins.mapNotNull { it.second }.distinct().forEach { runCatching { repository.scanTree(Uri.parse(it)) } }
+        }
+    }
+
+    private data class MetadataWork(
+        val source: MetadataSourceInfo,
+        val uri: String,
+        val origin: String,
+        val scanTreeUri: String?
+    )
+
     override fun onCleared() {
+        metadataJob?.cancel()
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null

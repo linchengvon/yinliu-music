@@ -141,6 +141,7 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showStats by rememberSaveable { mutableStateOf(false) }
+    var showMetadata by rememberSaveable { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var addSongsToPlaylistId by remember { mutableStateOf<Long?>(null) }
     var addTargetUri by remember { mutableStateOf<String?>(null) }
@@ -148,22 +149,23 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
     var showClearHistory by remember { mutableStateOf(false) }
 
     // 播放页、歌单详情是本地的两层页面；系统返回键/手势先逐层收起，而不是直接退出应用。
-    BackHandler(enabled = showPlayer || selectedPlaylistId != null || showSettings || showStats) {
+    BackHandler(enabled = showPlayer || selectedPlaylistId != null || showSettings || showStats || showMetadata) {
         when {
             showPlayer -> showPlayer = false
             selectedPlaylistId != null -> selectedPlaylistId = null
+            showMetadata -> showMetadata = false
             showStats -> showStats = false
             showSettings -> showSettings = false
         }
     }
 
-    val fullScreen = showSettings || showStats
+    val fullScreen = showSettings || showStats || showMetadata
     val colors = MaterialTheme.colorScheme
     WoleAtmosphere(
         modifier = Modifier.fillMaxSize(),
         starCount = 34,
         noteCount = 5,
-        intensity = if (showPlayer || selectedPlaylistId != null || showSettings || showStats) 0.72f else 0.9f,
+        intensity = if (showPlayer || selectedPlaylistId != null || showSettings || showStats || showMetadata) 0.72f else 0.9f,
     ) {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -202,7 +204,9 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
                 val openPlaylist: (Long) -> Unit = { selectedPlaylistId = it }
                 val importFolder: () -> Unit = { folderLauncher.launch(null) }
                 if (showSettings) {
-                    SettingsScreen(vm, onBack = { showSettings = false }, onOpenStats = { showSettings = false; showStats = true })
+                    SettingsScreen(vm, onBack = { showSettings = false }, onOpenStats = { showSettings = false; showStats = true }, onOpenMetadata = { showSettings = false; showMetadata = true })
+                } else if (showMetadata) {
+                    MetadataScreen(vm, songs, onBack = { showMetadata = false })
                 } else if (showStats) {
                     StatsScreen(vm, onBack = { showStats = false }, onOpenAiSettings = { showStats = false; showSettings = true })
                 } else if (selectedPlaylistId != null) {
