@@ -1,8 +1,8 @@
-# 心乐 XINLE 公开版 1.6.0 · 维护与发布
+# 心乐 XINLE 公开版 1.6.1 · 维护与发布
 
 本仓库只发布心乐 XINLE 公开版的脱敏源码与公开签名 APK。它由维护者在私有完整开发仓中维护单一核心源，经过审查与脱敏后，以独立、干净的公开历史同步到这里。公开仓库不包含私有下载模块、内部审计、测试证据、签名材料、真实 API Key 或私有仓库的提交对象。
 
-当前公开版版本：`1.6.0-public`（`versionCode 10`，`applicationId com.yinliu.music.public`）。公开版含本地播放、队列、主题适配、月记年记、可控提示词、持久区间 AI 报告、音频识别屏蔽与 AI 标签核对／真实网页证据与系统授权写回；它不是零网络权限版本，最终合并清单应恰含 8 项权限（见下文发布前清单）。1.6.0 的下载完成后 AI 识别仅属私有完整版，不得进入公开源码、APK 或发布说明的“公开版已包含功能”表述。
+当前公开版版本：`1.6.1-public`（`versionCode 11`，`applicationId com.yinliu.music.public`）。公开版含本地播放、队列、主题适配、月记年记、可控提示词、持久区间 AI 报告、音频识别屏蔽与 AI 标签核对／真实网页证据与系统授权写回；它不是零网络权限版本，最终合并清单应恰含 8 项权限（见下文发布前清单）。1.6.1 的下载完成后 AI 识别仅属私有完整版，不得进入公开源码、APK 或发布说明的“公开版已包含功能”表述。
 
 ## 日常变更
 
@@ -41,12 +41,12 @@ keyPassword=<inject-locally>
 ./gradlew :app:assemblePublicRelease -PyinliuSigningProperties=/absolute/path/outside/repo/signing.properties --console=plain
 ```
 
-签名发行物对外命名：`xinle-public-1.6.0.apk`；校验文件命名：`SHA256SUMS-xinle-public-v1.6.0.txt`。最终 APK 的 SHA-256、字节数、签名证书验证结果须由实际发布包计算后写入 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 与 GitHub Release，不在发布前预填。
+签名发行物对外命名：`xinle-public-1.6.1.apk`；校验文件命名：`SHA256SUMS-xinle-public-v1.6.1.txt`。最终 APK 的 SHA-256、字节数、签名证书验证结果须由实际发布包计算后写入 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 与 GitHub Release，不在发布前预填。
 
-## 发布前清单（1.6.0）
+## 发布前清单（1.6.1）
 
 - [ ] 核对公开仓库工作树与远端 `main` 干净一致；公开 CI 单测、Lint、Debug 与未签名 Release 双构建结果见 Actions 实际运行。
-- [ ] 使用仓库外签名属性构建公开 Release；核对 `applicationId=com.yinliu.music.public`、`versionCode=10`、`versionName=1.6.0-public`、`minSdk=26`、`targetSdk=35`、应用显示名“心乐”。
+- [ ] 使用仓库外签名属性构建公开 Release；核对 `applicationId=com.yinliu.music.public`、`versionCode=11`、`versionName=1.6.1-public`、`minSdk=26`、`targetSdk=35`、应用显示名“心乐”。
 - [ ] 运行 `apksigner verify --verbose --print-certs` 与 `zipalign -P 16 -c -v 4`；将实际输出与最终 SHA-256 记入验收记录。
 - [ ] 用 `aapt2 dump badging` / `aapt2 dump permissions` 核对最终签名 APK **恰好包含 8 项权限**：
   - 平台权限 7 项：`android.permission.INTERNET`、`android.permission.ACCESS_NETWORK_STATE`、`android.permission.READ_MEDIA_AUDIO`、`android.permission.READ_EXTERNAL_STORAGE`（`maxSdkVersion=32`）、`android.permission.POST_NOTIFICATIONS`、`android.permission.FOREGROUND_SERVICE`、`android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK`；
@@ -57,7 +57,7 @@ keyPassword=<inject-locally>
 - [ ] 在 Android 12 AVD 或可用的真机／模拟器安装正式公开签名包，核对启动首页、品牌、统计入口、月记／年记、只读模板解锁／保存／取消／恢复默认、区间生成成功与失败保护、多报告共存、删除单份不删其他、重启后报告和模板保留；未直接验证的设备与第三方服务不写成通过。
 - [ ] 验证联网边界：AI 报告／标签只由用户主动操作触发；开启标签联网搜索时才访问百度公开网页（无可用结果时回退必应），无法取得真实网页候选时不得把模型自称的搜索或本地曲库兜底当作高置信自动写入依据；保存 AI 配置仅本地加密，测试不发送真实 Key。
 - [ ] 验证公开包不含完整版下载模块及下载后自动识别入口；完整版验证（未配置不发请求保原标签、配置后高置信自动替换且实读、失败不改标签）与私有证据只保存在完整版仓库，不进入公开树。
-- [ ] 将 1.6.0 的自动化结果、最终 SHA-256、签名验证、模拟器证据与剩余边界写入 [`docs/QA_REPORT.md`](docs/QA_REPORT.md)；私有发布记录保存两仓提交、Release 与 CI 链接。
-- [ ] 生成 `SHA256SUMS-xinle-public-v1.6.0.txt`，仅把公开签名 APK 与校验文件上传至 GitHub Release；不上传私有构建、内部日志、签名材料、真实 API Key 或开发历史。
+- [ ] 将 1.6.1 的自动化结果、最终 SHA-256、签名验证、模拟器证据与剩余边界写入 [`docs/QA_REPORT.md`](docs/QA_REPORT.md)；私有发布记录保存两仓提交、Release 与 CI 链接。
+- [ ] 生成 `SHA256SUMS-xinle-public-v1.6.1.txt`，仅把公开签名 APK 与校验文件上传至 GitHub Release；不上传私有构建、内部日志、签名材料、真实 API Key 或开发历史。
 
 公开 Release 只发布公开签名 APK、校验值和公开变更说明；私有构建、内部日志、签名材料与离线开发历史不进入 Release 资产或公开仓库。
