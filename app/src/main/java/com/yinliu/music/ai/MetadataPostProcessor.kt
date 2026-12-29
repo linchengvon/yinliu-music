@@ -15,7 +15,7 @@ import javax.inject.Singleton
 class MetadataPostProcessor @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: MetadataRepository
-) : DownloadedMetadataProcessor {
+    ) : DownloadedMetadataProcessor {
     private val store = EncryptedAiConfigStore(context)
 
     override suspend fun process(metadata: DownloadedAudioMetadata): DownloadedMetadataOutcome {
@@ -34,7 +34,16 @@ class MetadataPostProcessor @Inject constructor(
         )
         val origin = TagCandidateEntity.ORIGIN_DOWNLOAD
         // 未经用户逐项确认时只允许补全缺失字段；已有歌名/歌手/专辑绝不自动覆盖。
-        val search = if (searchEnabled) MetadataWebSearchClient().search(source) else null
+        val search = if (searchEnabled) {
+            lookupMetadata(source) {
+                repository.getAllSongs().map { song ->
+                    MetadataLibraryEntry(
+                        uri = song.uri, title = song.title, artist = song.artist, album = song.album,
+                        fileName = song.uri.substringAfterLast('/')
+                    )
+                }
+            }
+        } else null
         val system = MetadataProtocol.buildSystemPrompt(allowOverwrite = false, searchEnabled = searchEnabled)
         val user = MetadataProtocol.buildUserPrompt(source, allowOverwrite = false, searchEnabled = searchEnabled, search = search)
         val result = OpenAiCompatibleSummaryClient().summarize(config, system, user)

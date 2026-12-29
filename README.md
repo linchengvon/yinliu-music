@@ -1,4 +1,4 @@
-# 心乐 XINLE · 公开版 1.4.3
+# 心乐 XINLE · 公开版 1.5.0
 
 [![Android CI](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml)
 
@@ -6,7 +6,7 @@
 
 > 本地音乐，由你掌握。**心乐 XINLE** 是一套面向 Android 8.0+ 的本地优先音乐播放器：Jetpack Compose + Material 3、Media3 / ExoPlayer、MediaSessionService、Room 与 Hilt。
 
-本仓库是**心乐 XINLE 公开版 1.4.3** 的源码：保留本地曲库、播放、歌单与重复队列、历史、统计、主题、导入和标签编辑，包含**月记／年记、可控提示词、持久区间 AI 报告、音频筛选和 AI 标签管家**。公开版合并清单含 `INTERNET` 与 `ACCESS_NETWORK_STATE`，仅连接用户配置的 AI 端点及用户开启标签联网搜索时的 Apple iTunes Search API；没有广告、第三方遥测、账号云同步、远程图片或在线音频下载扩展。
+本仓库是**心乐 XINLE 公开版 1.5.0** 的源码：保留本地曲库、播放、歌单与重复队列、历史、统计、主题、导入和标签编辑，包含**月记／年记、可控提示词、持久区间 AI 报告、音频筛选和 AI 标签管家、真实网页证据与系统授权写回**。公开版合并清单含 `INTERNET` 与 `ACCESS_NETWORK_STATE`，仅连接用户配置的 AI 端点及用户开启标签联网搜索时的百度（无可用结果时回退必应）公开网页；没有广告、第三方遥测、账号云同步、远程图片或在线音频下载扩展。
 
 ## 功能一览
 
@@ -18,18 +18,19 @@
 - **完整内置模板与本地自定义（1.4.0）**：默认中文「私人听歌报告撰写者」模板要求仅据真实区间聚合撰写涵盖总览、月度变化、曲目／歌手／重复、作息、音乐人格关键词、亮点寄语等的小标题式报告，缺失维度写“暂无该维度数据”、不编造。默认只读并显示锁定；必须点击「编辑提示词模板」才可修改、保存或取消，可二次确认恢复默认。自定义模板仅在本机私有 SharedPreferences，重启保留，不另作为 API 字段上传；支持 `{{dateRange}}`／`{{stats}}`，即使删去占位符也强制附加所选区间聚合与固定边界。旧报告保留生成时版本。
 - **AI 配置与隐私**：设置页自愿填写 OpenAI 兼容 Base URL、API Key、Model 和可选额外 JSON。配置用 Android Keystore 内 AES-256-GCM 加密，磁盘只存版本、随机 IV、密文；Key 输入遮挡、保存后不回显、日志与错误不含 Key。仅用户主动确认发送一次非流式 POST，无后台生成、自动重试、遥测或云同步。发送的聚合包含曲名、歌手、歌单名与时段等必要音乐偏好，不是音频、URI／路径或逐条历史；请仅使用可信 HTTPS 端点。详见 [隐私说明](docs/PRIVACY.md) 与 [安全策略](SECURITY.md)。
 - **音频筛选（1.4.2）**：设置提供不启用／排除屏蔽／白名单模式，可按文件夹及单曲规则筛选扫描与入库，录音等可通过排除文件夹或仅选择音乐目录屏蔽；规则不删除原音频、歌单、历史或报告，重启保留。
-- **AI 标签管家与真实搜索证据（1.4.3）**：只处理缺失或需确认的标题／歌手／专辑，默认不覆盖已有标签；模型建议需通过协议校验，高置信自动采用还要求开启联网搜索后客户端真的从 iTunes Search API 得到命中，模型自述搜索不算。修改音频前保留私有撤销备份，失败不写成功；模板与报告独立于标签。搜索失败或零结果时降级为推断待确认，不自动写入。
+- **AI 标签管家与真实网页证据（1.5.0）**：只处理缺失或需确认的标题／歌手／专辑，默认不覆盖已有标签；模型建议需通过协议校验，高置信自动采用还要求客户端真的取得网页命中，模型自述搜索或编造来源不算。开启“联网搜索”且存在标题／歌手／文件名线索时，客户端以有限查询词直接请求百度公开网页，失败或没有可用结果时回退必应；只提取最多四条纯文本标题／摘要作不可信证据。标题线索完全缺失时才在设备本地比对曲库，明确标为“本地曲库”，只供人工确认，绝不提升为自动写入。修改音频前保留私有撤销备份，失败不写成功；模板与报告独立于标签。搜索失败或零结果时降级为推断待确认，不自动写入。
+- **更完整的系统写回授权与可撤销（1.5.0）**：Android 11+ 对由 MediaStore 管理且非本应用创建的音频，写入前通过系统 `createWriteRequest` 请求用户同意；拒绝后不改标签、提案或备份。确认写入与撤销路径已在模拟器实测。
 
 ## 版本、权限与安装
 
-- 显示名 **心乐 / XINLE**；公开版 `applicationId com.yinliu.music.public`，`versionName 1.4.3-public`（基础 `1.4.3`），`versionCode 8`，`minSdk 26`，`targetSdk 35`。包名与工程代号为兼容既有安装及历史数据保留。
-- 1.4.3 公开签名包与校验值通过 [Releases](https://github.com/linchengvon/yinliu-music/releases) 发布；实际字节数、SHA-256、签名／对齐校验与验收范围以 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 对应 1.4.3 记录为准。不要下载未知来源或重签包。
+- 显示名 **心乐 / XINLE**；公开版 `applicationId com.yinliu.music.public`，`versionName 1.5.0-public`（基础 `1.5.0`），`versionCode 9`，`minSdk 26`，`targetSdk 35`。包名与工程代号为兼容既有安装及历史数据保留。
+- 1.5.0 公开签名包与校验值通过 [Releases](https://github.com/linchengvon/yinliu-music/releases) 发布；实际字节数、SHA-256、签名／对齐校验与验收范围以 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 对应 1.5.0 记录为准。不要下载未知来源或重签包。
 
-公开版 1.4.3 最终合并清单应恰为 8 项：7 项平台权限与 AndroidX 自动生成的签名级内部权限。
+公开版 1.5.0 最终合并清单恰为 8 项：7 项平台权限与 AndroidX 自动生成的签名级内部权限。
 
 | 权限 | 用途 |
 | --- | --- |
-| `android.permission.INTERNET` | 仅连接你配置并主动使用的 AI 端点，以及开启标签联网搜索时的 Apple iTunes Search API；不用于遥测、广告或云同步。 |
+| `android.permission.INTERNET` | 仅连接你配置并主动使用的 AI 端点，以及开启标签联网搜索时的百度（失败回退必应）公开网页；不用于遥测、广告或云同步。 |
 | `android.permission.ACCESS_NETWORK_STATE` | 随可选 AI 网络能力声明；不用于行为分析。 |
 | `android.permission.READ_MEDIA_AUDIO`（Android 13+） | 读取已授权本地音频元数据用于扫描与播放。 |
 | `android.permission.READ_EXTERNAL_STORAGE`（Android 12 及以下，`maxSdkVersion=32`） | 旧版系统读取已授权本地音频。 |
@@ -54,7 +55,7 @@ app/src/main/java/com/yinliu/music/
 │   ├── SummaryProtocol.kt / WoleSummaryClient.kt   OpenAI 兼容单次请求与受限响应解析
 │   ├── SummaryPromptBuilder.kt                     旧版仅次数的简单总结（兼容）
 │   ├── PromptTemplates.kt                          只读默认、本地自定义与渲染边界
-│   └── MetadataEnrichment.kt / MetadataWebSearch.kt  标签协议与 iTunes 真实候选核对
+│   └── MetadataEnrichment.kt / MetadataWebSearch.kt  标签协议、百度／必应公开网页证据
 ├── data/                  Models / Daos / MusicDatabase / Migrations / Repository 等
 ├── playback/              ExoPlayer 服务、会话与通知
 ├── ui/                    MusicApp、StatsScreen、AnalysisReportsScreen、PlayerScreen 等

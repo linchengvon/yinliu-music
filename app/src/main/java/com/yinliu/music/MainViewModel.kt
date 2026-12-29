@@ -33,9 +33,12 @@ import com.yinliu.music.ai.SummaryPeriod
 import com.yinliu.music.ai.SummaryPromptBuilder
 import com.yinliu.music.ai.SummaryResult
 import com.yinliu.music.ai.MetadataProtocol
+import com.yinliu.music.ai.MetadataLibraryEntry
 import com.yinliu.music.ai.MetadataSearchResult
+import com.yinliu.music.ai.MetadataSearchProtocol
 import com.yinliu.music.ai.MetadataSourceInfo
 import com.yinliu.music.ai.MetadataWebSearchClient
+import com.yinliu.music.ai.lookupMetadata
 import com.yinliu.music.ai.PromptTemplateDefaults
 import com.yinliu.music.ai.PromptTemplateRules
 import com.yinliu.music.ai.PromptTemplateStore
@@ -92,6 +95,11 @@ data class PlayerUi(
 )
 
 data class PendingTagEdit(val uri: String, val title: String, val artist: String, val album: String)
+
+private sealed interface PendingMetadataWrite {
+    data class Single(val candidateId: Long, val allowOverwrite: Boolean) : PendingMetadataWrite
+    data class Batch(val candidateIds: List<Long>, val operationId: String) : PendingMetadataWrite
+}
 
 data class MetadataScanUi(
     val running: Boolean = false,
@@ -206,6 +214,7 @@ class MainViewModel @Inject constructor(
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var pendingTagEdit: PendingTagEdit? = null
+    private var pendingMetadataWrite: PendingMetadataWrite? = null
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refreshPlayer(player)
@@ -876,6 +885,23 @@ class MainViewModel @Inject constructor(
     }
 
     fun onWritePermissionResult(granted: Boolean) {
+        val metadataAction = pendingMetadataWrite
+        if (metadataAction != null) {
+            pendingMetadataWrite = null
+            if (!granted) {
+                _metadataUi.update { it.copy(error = "未授予系统文件写入权限；原标签、提案与备份均保持不变") }
+                return
+            }
+            viewModelScope.launch {
+                when (metadataAction) {
+                    is PendingMetadataWrite.Single ->
+                        executeApplyMetadataCandidate(metadataAction.candidateId, metadataAction.allowOverwrite)
+                    is PendingMetadataWrite.Batch ->
+                        executeBatchMetadataConfirm(metadataAction.candidateIds, metadataAction.operationId)
+                }
+            }
+            return
+        }
         val pending = pendingTagEdit ?: return
         if (!granted) { pendingTagEdit = null; message("未授予写入权限，标签保持不变"); return }
         commitTagEdit(pending)
@@ -905,7 +931,7 @@ class MainViewModel @Inject constructor(
     fun setAiSearchEnabled(enabled: Boolean) {
         searchPrefs.edit().putBoolean("enabled", enabled).commit()
         _aiSearchEnabled.value = enabled
-        message(if (enabled) "已启用元数据联网核对：检查时先向 iTunes Search API 查询曲名/歌手，再把真实候选交给 AI；无结果则按推断处理" else "已关闭联网搜索：AI 缺失信息仅作推断并标记待确认，不自动写入")
+        message(if (enabled) "已启用元数据联网搜索：有歌名或文件名线索时直接查询百度网页（失败再试必应），把结果交给 AI；只有连标题线索都没有时才比对本地曲库" else "已关闭联网搜索：AI 缺失信息仅作推断并标记待确认，不自动写入")
     }
 
     fun selectMetadataSong(uri: String?) { _metadataSelectedUri.value = uri }
@@ -1001,6 +1027,7 @@ class MainViewModel @Inject constructor(
         var failed = 0
         var proposals = 0
         var verifiedSearchCount = 0
+        var libraryCount = 0
         var lastError: String? = null
         var completed = 0
         _metadataUi.update { MetadataScanUi(running = true, total = work.size, currentTitle = work.first().source.fileName) }
@@ -1010,8 +1037,21 @@ class MainViewModel @Inject constructor(
                 if (index > 0) delay(1_100)
                 _metadataUi.update { it.copy(currentTitle = item.source.fileName, completed = index) }
                 val search: MetadataSearchResult? = if (searchRequested) {
-                    _metadataUi.update { it.copy(message = "正在联网核对公开目录：${item.source.fileName.take(40)}") }
-                    withContext(Dispatchers.IO) { searchClient.search(item.source) }
+                    _metadataUi.update {
+                        it.copy(message = if (MetadataSearchProtocol.usesWebSearch(item.source))
+                            "正在用百度/必应搜索网页：${item.source.fileName.take(40)}"
+                        else "没有可搜索的标题线索，正在比对本地曲库：${item.source.fileName.take(40)}")
+                    }
+                    withContext(Dispatchers.IO) {
+                        lookupMetadata(item.source, searchClient) {
+                            metadataRepository.getAllSongs().map { song ->
+                                MetadataLibraryEntry(
+                                    uri = song.uri, title = song.title, artist = song.artist, album = song.album,
+                                    fileName = song.uri.substringAfterLast('/')
+                                )
+                            }
+                        }
+                    }.also { if (it.usedLibraryComparison) libraryCount++ }
                 } else null
                 val user = MetadataProtocol.buildUserPrompt(item.source, allowOverwrite, searchRequested, search)
                 val result = client.summarize(config, system, user)
@@ -1048,7 +1088,7 @@ class MainViewModel @Inject constructor(
                 it.copy(
                     running = false, currentTitle = "", error = lastError,
                     message = if (failed > 0) "检查完成：$proposals 条提案待确认，$failed 首请求或解析失败，原标签保持不变"
-                    else if (searchRequested) "检查完成：$proposals 条待确认（其中 $verifiedSearchCount 条匹配真实联网候选，其余按推断处理），未自动改写任何标签"
+                    else if (searchRequested) "检查完成：$proposals 条待确认（$verifiedSearchCount 条网页结果可核对，$libraryCount 首无标题线索改查本地曲库，其余按推断处理），未自动改写任何标签"
                     else "检查完成：已为 $proposals 首生成待确认提案，未自动改写任何标签"
                 )
             }
@@ -1068,17 +1108,41 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    /**
+     * MediaStore files owned by another app need one system consent sheet before tag writeback.
+     * Returning true means the action is parked until onWritePermissionResult; no file is changed yet.
+     */
+    private suspend fun requestMetadataWritePermission(action: PendingMetadataWrite, uris: List<String>): Boolean {
+        val parsed = uris.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+        val sender = withContext(Dispatchers.IO) {
+            runCatching { repository.requestWritePermissions(app, parsed) }.getOrNull()
+        } ?: return false
+        pendingMetadataWrite = action
+        if (!_events.tryEmit(UiEvent.LaunchWritePermission(sender))) {
+            pendingMetadataWrite = null
+            _metadataUi.update { it.copy(error = "无法启动系统文件写入授权；原标签与提案保持不变") }
+        }
+        return true
+    }
+
     fun applyMetadataCandidate(candidateId: Long, allowOverwrite: Boolean) {
         if (_metadataUi.value.running) return
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { metadataRepository.applyCandidate(candidateId, allowOverwrite) }
-            if (result.applied) {
-                controller?.sendCustomCommand(PlaybackCommands.REFRESH_METADATA, Bundle.EMPTY)
-                refreshAfterMetadataWrite(result.candidateId)
-                _metadataUi.update { it.copy(error = null, message = result.message) }
-            } else {
-                _metadataUi.update { it.copy(error = result.message) }
-            }
+            val uri = metadataCandidates.value.firstOrNull { it.id == candidateId }?.songUri
+            val action = PendingMetadataWrite.Single(candidateId, allowOverwrite)
+            if (!uri.isNullOrBlank() && requestMetadataWritePermission(action, listOf(uri))) return@launch
+            executeApplyMetadataCandidate(candidateId, allowOverwrite)
+        }
+    }
+
+    private suspend fun executeApplyMetadataCandidate(candidateId: Long, allowOverwrite: Boolean) {
+        val result = withContext(Dispatchers.IO) { metadataRepository.applyCandidate(candidateId, allowOverwrite) }
+        if (result.applied) {
+            controller?.sendCustomCommand(PlaybackCommands.REFRESH_METADATA, Bundle.EMPTY)
+            refreshAfterMetadataWrite(result.candidateId)
+            _metadataUi.update { it.copy(error = null, message = result.message) }
+        } else {
+            _metadataUi.update { it.copy(error = result.message) }
         }
     }
 
@@ -1093,24 +1157,35 @@ class MainViewModel @Inject constructor(
                 return@launch
             }
             val operationId = java.util.UUID.randomUUID().toString()
-            _metadataUi.update { it.copy(running = true, total = pending.size, completed = 0, error = null, currentTitle = "正在写入高置信项") }
-            var applied = 0
-            var failed = 0
-            var lastError: String? = null
-            for ((index, item) in pending.withIndex()) {
-                if (!isActive) break
-                val result = withContext(Dispatchers.IO) {
-                    metadataRepository.applyCandidate(item.id, allowOverwrite = false, operationId = operationId)
-                }
-                if (result.applied) applied++ else { failed++; lastError = result.message }
-                _metadataUi.update { it.copy(completed = index + 1) }
+            val action = PendingMetadataWrite.Batch(pending.map { it.id }, operationId)
+            if (requestMetadataWritePermission(action, pending.map { it.songUri })) return@launch
+            executeBatchMetadataConfirm(pending.map { it.id }, operationId)
+        }
+    }
+
+    private suspend fun executeBatchMetadataConfirm(candidateIds: List<Long>, operationId: String) {
+        val ids = candidateIds.toSet()
+        val pending = metadataCandidates.value.filter {
+            it.id in ids && it.status == TagCandidateEntity.STATUS_PENDING && it.autoEligible
+        }
+        if (pending.isEmpty()) return
+        _metadataUi.update { it.copy(running = true, total = pending.size, completed = 0, error = null, currentTitle = "正在写入高置信项") }
+        var applied = 0
+        var failed = 0
+        var lastError: String? = null
+        for ((index, item) in pending.withIndex()) {
+            if (!currentCoroutineContext().isActive) break
+            val result = withContext(Dispatchers.IO) {
+                metadataRepository.applyCandidate(item.id, allowOverwrite = false, operationId = operationId)
             }
-            controller?.sendCustomCommand(PlaybackCommands.REFRESH_METADATA, Bundle.EMPTY)
-            rescanMetadataOrigins(pending.filter { it.status == TagCandidateEntity.STATUS_PENDING }.map { it.origin to it.scanTreeUri })
-            _metadataUi.update {
-                it.copy(running = false, currentTitle = "", error = lastError,
-                    message = "高置信项已写入 $applied 首，失败 $failed 首；同一批可一次撤回；未确认的字段保持不变")
-            }
+            if (result.applied) applied++ else { failed++; lastError = result.message }
+            _metadataUi.update { it.copy(completed = index + 1) }
+        }
+        controller?.sendCustomCommand(PlaybackCommands.REFRESH_METADATA, Bundle.EMPTY)
+        rescanMetadataOrigins(pending.map { it.origin to it.scanTreeUri })
+        _metadataUi.update {
+            it.copy(running = false, currentTitle = "", error = lastError,
+                message = "高置信项已写入 $applied 首，失败 $failed 首；同一批可一次撤回；未确认的字段保持不变")
         }
     }
 

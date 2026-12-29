@@ -270,7 +270,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Uni
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("补全元数据时启用联网搜索", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-                        Text("默认关闭。开启后仅在确认检查/下载时，由应用向 Apple iTunes Search API 发送曲名/歌手并取回公开候选，再交 AI 比对；无结果或失败按推断处理，不上传音频或文件路径。", fontSize = 11.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant)
+                        Text("默认关闭。开启后，只要歌名或文件名有标题线索，就由应用直接向百度发送曲名/歌手关键词搜索网页，百度无结果或失败时再试必应；只有连标题线索都没有时才比对本地曲库。网页结果交 AI 核对，不上传音频或文件路径。", fontSize = 11.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
                     Switch(checked = searchEnabled, onCheckedChange = { vm.setAiSearchEnabled(it) })

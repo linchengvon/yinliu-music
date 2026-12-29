@@ -44,6 +44,8 @@ class MetadataRepository @Inject constructor(
 
     suspend fun getAllCandidates(): List<TagCandidateEntity> = candidateDao.getAll()
     suspend fun getSong(uri: String): SongEntity? = songDao.get(uri)
+    /** Read only by the no-title fallback; never sent to a search service. */
+    suspend fun getAllSongs(): List<SongEntity> = songDao.getAll()
 
     fun autoDownloadEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_DOWNLOAD, true)
 
