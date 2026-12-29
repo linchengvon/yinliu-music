@@ -6,7 +6,7 @@
 
 | 项目 | 1.4.3 实测结果 |
 | --- | --- |
-| 公开签名 APK | `xinle-public-1.4.3.apk`，15,476,289 字节，SHA-256 `c7a728890bc040464ff2ac65b78be5618cd365615f5fc8b42fd76595130bf11d`；由脱敏公开快照独立构建 |
+| 公开签名 APK | `xinle-public-1.4.3.apk`，15,476,289 字节，SHA-256 `5c4b134a99f96d350345f5702798ac2b808ee8c0e44e7f7f6c044e0fcab812e2`；由脱敏公开快照独立构建 |
 | 同源完整版签名 APK（不进入公开资产） | `xinle-full-1.4.3.apk`，15,771,969 字节，SHA-256 `b9354240613ab0fd7e1a3ed2b1fc97de68ad8246f23e58da422f4e8c4dfecb13` |
 | 签名与对齐 | APK Signature Scheme v2 验证通过，`zipalign -P 16 -c -v 4` 成功；沿用 `CN=YinLiuOpenSource` 本地发布证书，密钥和口令不在仓库 |
 | 包标识 | 公开 `com.yinliu.music.public` / `1.4.3-public`，完整 `com.yinliu.music` / `1.4.3-full`；均 `versionCode 8`、`minSdk 26`、`targetSdk 35`，应用标签“心乐” |
