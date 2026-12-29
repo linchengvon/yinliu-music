@@ -1,0 +1,9 @@
+repo=C:\Users\pc\Documents\deepseek-harness\default-workspace\xinle-public-repo origin=https://github.com/linchengvon/yinliu-music.git reachable_commits=24 tracked_paths=100
+feature_history_scan=PASS (all reachable commits, diffs and text blobs)
+secret_history_scan=PASS (all reachable commits, diffs and text blobs)
+private_path_scan=PASS
+public_files=100
+apk_permissions=PASS (android.permission.ACCESS_NETWORK_STATE, android.permission.FOREGROUND_SERVICE, android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK, android.permission.INTERNET, android.permission.POST_NOTIFICATIONS, android.permission.READ_EXTERNAL_STORAGE, android.permission.READ_MEDIA_AUDIO, com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)
+apk_binary_string_scan=PASS (dex/arsc/xml/json/js/txt)
+apk_resource_table_scan=PASS
+apk_sha256=0991e995de4cbaf6f5ccbbe1d1faae0dbaa30b1f7e4a79cdf5817d53674c4923
