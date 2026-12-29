@@ -25,8 +25,8 @@ android {
         applicationId = "com.yinliu.music"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 8
+        versionName = "1.4.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -119,7 +119,7 @@ configurations.configureEach {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
-val distVersion = "1.4.0"
+val distVersion = "1.4.3"
 val distDirectory = rootProject.layout.projectDirectory.dir("dist")
 
 tasks.register<Copy>("distPublicRelease") {

@@ -6,6 +6,9 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.yinliu.music.domain.AudioFilterUpdate
+import com.yinliu.music.domain.AudioLibraryPolicy
+import com.yinliu.music.domain.LibraryScanOutcome
 import com.yinliu.music.domain.QueueLogic
 import com.yinliu.music.domain.MonthKey
 import kotlinx.coroutines.Dispatchers
@@ -18,8 +21,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -42,7 +48,16 @@ class MusicRepository @Inject constructor(
     private val _activePlaylistId = MutableStateFlow(prefs.getLong(KEY_ACTIVE_PLAYLIST, -1L).takeIf { it > 0 })
     val activePlaylistId: StateFlow<Long?> = _activePlaylistId
 
-    val songs: Flow<List<SongEntity>> = songDao.observeAll()
+    private val filterStore = AudioFilterStore(context)
+    private val filterMutex = Mutex()
+    private val _audioFilter = MutableStateFlow(filterStore.load())
+    val audioFilter: StateFlow<AudioLibraryPolicy> = _audioFilter
+
+    /** 含当前被隐藏的已发现条目，仅供本机识别范围管理，不直接作为可播放曲库。 */
+    val allDiscoveredSongs: Flow<List<SongEntity>> = songDao.observeAll()
+    val songs: Flow<List<SongEntity>> = combine(allDiscoveredSongs, _audioFilter) { all, policy ->
+        all.filter(policy::allows)
+    }
     val history: Flow<List<PlaybackHistoryEntity>> = historyDao.observeRecent(300)
     /** 统计用全量记录，不受历史页面 300 条上限截断。 */
     val allHistory: Flow<List<PlaybackHistoryEntity>> = historyDao.observeAll()
@@ -51,9 +66,9 @@ class MusicRepository @Inject constructor(
     val analysisReports: Flow<List<AnalysisReportEntity>> = reportDao.observeAll()
 
     val playlistSummaries: Flow<List<PlaylistSummary>> = combine(
-        playlistDao.observeAll(), queueDao.observeEveryItem(), songDao.observeAll()
-    ) { playlists, items, songs ->
-        val songMap = songs.associateBy { it.uri }
+        playlistDao.observeAll(), queueDao.observeEveryItem(), songDao.observeAll(), _audioFilter
+    ) { playlists, items, songs, policy ->
+        val songMap = songs.filter(policy::allows).associateBy { it.uri }
         val grouped = items.groupBy { it.playlistId }
         playlists.map { p ->
             val rows = grouped[p.id].orEmpty().sortedBy { it.position }.mapNotNull { item -> songMap[item.songUri]?.let { item to it } }
@@ -67,31 +82,72 @@ class MusicRepository @Inject constructor(
     }
 
     fun observeQueue(playlistId: Long): Flow<List<QueueRow>> = combine(
-        queueDao.observe(playlistId), songDao.observeAll()
-    ) { items, songs ->
-        val map = songs.associateBy { it.uri }
+        queueDao.observe(playlistId), songDao.observeAll(), _audioFilter
+    ) { items, songs, policy ->
+        val map = songs.filter(policy::allows).associateBy { it.uri }
         items.sortedBy { it.position }.mapNotNull { item -> map[item.songUri]?.let { QueueRow(item, it) } }
     }
 
-    fun observeQueueItems(playlistId: Long): Flow<List<QueueItemEntity>> = queueDao.observe(playlistId)
+    fun observeQueueItems(playlistId: Long): Flow<List<QueueItemEntity>> = combine(
+        queueDao.observe(playlistId), songDao.observeAll(), _audioFilter
+    ) { items, songs, policy ->
+        val allowed = songs.asSequence().filter(policy::allows).map { it.uri }.toHashSet()
+        items.filter { it.songUri in allowed }
+    }
+
+    /**
+     * 规则只在本机落盘；随后移除歌单中出现项并重排位置。音频文件、播放历史、
+     * 月记年记与永久报告不属于清理对象。序列化写入避免连续开关时丢失规则。
+     */
+    suspend fun updateAudioFilter(transform: (AudioLibraryPolicy) -> AudioLibraryPolicy): AudioFilterUpdate = filterMutex.withLock {
+        val previous = _audioFilter.value
+        val next = transform(previous).normalized()
+        if (next == previous) return@withLock AudioFilterUpdate(previous, 0)
+        val allSongs = songDao.getAll()
+        val newlyHiddenCount = allSongs.count { previous.allows(it) && !next.allows(it) }
+        val disallowedUris = allSongs.filterNot(next::allows).map { it.uri }
+        var removedItemIds: Set<Long> = emptySet()
+        try {
+            db.withTransaction {
+                if (!filterStore.save(next)) throw IOException("规则保存到本机失败")
+                if (disallowedUris.isNotEmpty()) {
+                    val removed = queueDao.getAll().filter { it.songUri in disallowedUris }
+                    removedItemIds = removed.map { it.id }.toSet()
+                    if (removed.isNotEmpty()) queueDao.deleteBySongUris(disallowedUris)
+                    removed.map { it.playlistId }.distinct().forEach { playlistId ->
+                        rewrite(playlistId, normalized(playlistId))
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            runCatching { filterStore.save(previous) }
+            throw t
+        }
+        _audioFilter.value = next
+        AudioFilterUpdate(next, newlyHiddenCount, removedItemIds)
+    }
 
     // ---------- 曲库扫描与同步 ----------
-    suspend fun scanDevice(): List<SongEntity> {
+    suspend fun scanDevice(): LibraryScanOutcome {
         val scanned = scanner.scanDevice()
         db.withTransaction {
             songDao.deleteScanned()
             if (scanned.isNotEmpty()) songDao.upsertAll(scanned)
         }
-        return scanned
+        val policy = _audioFilter.value
+        val visible = scanned.count(policy::allows)
+        return LibraryScanOutcome(visible = visible, hidden = scanned.size - visible)
     }
 
-    suspend fun scanTree(treeUri: Uri): List<SongEntity> {
+    suspend fun scanTree(treeUri: Uri): LibraryScanOutcome {
         val found = scanner.scanDocumentTree(treeUri)
         if (found.isNotEmpty()) songDao.upsertAll(found)
-        return found
+        val policy = _audioFilter.value
+        val visible = found.count(policy::allows)
+        return LibraryScanOutcome(visible = visible, hidden = found.size - visible)
     }
 
-    suspend fun getSong(uri: String): SongEntity? = songDao.get(uri)
+    suspend fun getSong(uri: String): SongEntity? = songDao.get(uri)?.takeIf(_audioFilter.value::allows)
 
     // ---------- 歌单 CRUD ----------
     suspend fun createPlaylist(name: String): Long {
@@ -124,6 +180,8 @@ class MusicRepository @Inject constructor(
 
     // ---------- 队列 occurrence 操作 ----------
     suspend fun addOccurrence(playlistId: Long, songUri: String): Long = db.withTransaction {
+        val song = songDao.get(songUri) ?: throw IllegalArgumentException("歌曲不在本地曲库")
+        if (!_audioFilter.value.allows(song)) throw IllegalArgumentException("该音频已被识别规则屏蔽")
         val next = queueDao.maxPosition(playlistId) + 1
         val id = queueDao.insert(QueueItemEntity(playlistId = playlistId, songUri = songUri, position = next))
         playlistDao.touch(playlistId, System.currentTimeMillis())
@@ -176,7 +234,8 @@ class MusicRepository @Inject constructor(
     }
 
     suspend fun getQueue(playlistId: Long): List<QueueRow> {
-        val songs = songDao.getAll().associateBy { it.uri }
+        val policy = _audioFilter.value
+        val songs = songDao.getAll().filter(policy::allows).associateBy { it.uri }
         return queueDao.get(playlistId).sortedBy { it.position }.mapNotNull { item -> songs[item.songUri]?.let { QueueRow(item, it) } }
     }
 
@@ -199,7 +258,8 @@ class MusicRepository @Inject constructor(
 
     /** 首页点歌：把整个本地曲库增量同步进「全部歌曲」，返回该歌曲在这个歌单中的出现项。 */
     suspend fun ensureLibraryPlaylist(songUri: String): Pair<Long, Long>? {
-        val allSongs = songDao.getAll()
+        val policy = _audioFilter.value
+        val allSongs = songDao.getAll().filter(policy::allows)
         if (allSongs.none { it.uri == songUri }) return null
         val playlistId = db.withTransaction {
             val existing = playlistDao.getAll().firstOrNull { it.name == LIBRARY_PLAYLIST_NAME }

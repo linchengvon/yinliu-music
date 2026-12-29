@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,16 +71,24 @@ import com.yinliu.music.MainViewModel
 import com.yinliu.music.ai.AiConfig
 import com.yinliu.music.ai.AiConfigRules
 import com.yinliu.music.ai.SummaryPeriod
+import com.yinliu.music.domain.AudioFilterMode
 import com.yinliu.music.ui.theme.ThemeMode
 
 /** 设置页：外观、统计入口、可选 AI 配置与仅由用户主动触发的总结。 */
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Unit, onOpenMetadata: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    var showAudioFilter by rememberSaveable { mutableStateOf(false) }
+    val audioFilter by vm.audioFilter.collectAsState()
+    if (showAudioFilter) {
+        AudioFilterScreen(vm, onBack = { showAudioFilter = false })
+        return
+    }
     val mode by vm.themeMode.collectAsState()
     val stats by vm.stats.collectAsState()
     val config by vm.aiConfig.collectAsState()
     val configLoaded by vm.aiLoaded.collectAsState()
+    val searchEnabled by vm.aiSearchEnabled.collectAsState()
     val generating by vm.aiGenerating.collectAsState()
     val summary by vm.aiSummary.collectAsState()
     val error by vm.aiError.collectAsState()
@@ -147,6 +157,62 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Uni
             }
             Spacer(Modifier.height(12.dp))
 
+            // 识别范围：在本机屏蔽录音/目录，或只保留白名单文件夹。
+            val filterShape = RoundedCornerShape(23.dp)
+            val filterSummary = when {
+                audioFilter.mode == AudioFilterMode.WHITELIST ->
+                    "文件夹白名单 · 已允许 ${audioFilter.allowedFolders.size} 个文件夹"
+                audioFilter.blockedSongUris.isEmpty() && audioFilter.blockedFolders.isEmpty() ->
+                    "排除屏蔽 · 目前保留全部音频"
+                else ->
+                    "排除屏蔽 · 已隐藏 ${audioFilter.blockedSongUris.size} 首音频、${audioFilter.blockedFolders.size} 个文件夹"
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(filterShape)
+                    .background(Brush.horizontalGradient(listOf(colors.surface, colors.secondaryContainer.copy(alpha = 0.58f))))
+                    .border(1.dp, colors.secondary.copy(alpha = 0.18f), filterShape)
+                    .clickable { showAudioFilter = true }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(colors.secondary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.VisibilityOff, null, tint = colors.secondary, modifier = Modifier.size(23.dp))
+                }
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("音频识别与屏蔽", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = colors.onSurface)
+                    Text(filterSummary, fontSize = 11.sp, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "打开音频识别与屏蔽", tint = colors.secondary)
+            }
+            Spacer(Modifier.height(12.dp))
+
+            // 元数据补全独立入口：未配置 AI 时会给出提示，不会发送请求或修改标签。
+            val metadataShape = RoundedCornerShape(23.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(metadataShape)
+                    .background(Brush.horizontalGradient(listOf(colors.surface, colors.primaryContainer.copy(alpha = 0.48f))))
+                    .border(1.dp, colors.primary.copy(alpha = 0.18f), metadataShape)
+                    .clickable(onClick = onOpenMetadata).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(colors.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = colors.primary, modifier = Modifier.size(23.dp))
+                }
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("AI 标签管家", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = colors.onSurface)
+                    Text("只补缺失元数据 · 高置信才可写 · 可逐条确认或撤回", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "打开 AI 标签管家", tint = colors.primary)
+            }
+            Spacer(Modifier.height(12.dp))
+
             // AI：默认不配置、不联网。Key 加密落盘后绝不回显/记录。
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -198,6 +264,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Uni
                     ) { Icon(Icons.Rounded.Lock, null, Modifier.size(16.dp)); Spacer(Modifier.width(7.dp)); Text("配置 AI 接口", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
                 }
                 Spacer(Modifier.height(13.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { vm.setAiSearchEnabled(!searchEnabled) }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("补全元数据时启用联网搜索", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+                        Text("默认关闭。开启后仅在确认检查/下载时，由应用向 Apple iTunes Search API 发送曲名/歌手并取回公开候选，再交 AI 比对；无结果或失败按推断处理，不上传音频或文件路径。", fontSize = 11.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(checked = searchEnabled, onCheckedChange = { vm.setAiSearchEnabled(it) })
+                }
+                Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
                 Spacer(Modifier.height(13.dp))
                 Text("生成一段属于此刻的听歌小结", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)

@@ -88,6 +88,9 @@ interface QueueDao {
     @Query("DELETE FROM queue_items WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylist(playlistId: Long)
 
+    @Query("DELETE FROM queue_items WHERE songUri IN (:songUris)")
+    suspend fun deleteBySongUris(songUris: List<String>)
+
     @Query("SELECT COALESCE(MAX(position), -1) FROM queue_items WHERE playlistId = :playlistId")
     suspend fun maxPosition(playlistId: Long): Int
 }
@@ -179,4 +182,49 @@ interface AnalysisReportDao {
 
     @Query("DELETE FROM analysis_reports WHERE id = :id")
     suspend fun deleteById(id: Long): Int
+}
+
+@Dao
+interface TagCandidateDao {
+    @Query("SELECT * FROM tag_candidates ORDER BY CASE status WHEN 'PENDING' THEN 0 WHEN 'FAILED' THEN 1 WHEN 'APPLIED' THEN 2 ELSE 3 END, createdAt DESC, id DESC")
+    fun observeAll(): Flow<List<TagCandidateEntity>>
+
+    @Query("SELECT * FROM tag_candidates ORDER BY createdAt DESC, id DESC")
+    suspend fun getAll(): List<TagCandidateEntity>
+
+    @Query("SELECT * FROM tag_candidates WHERE id = :id LIMIT 1")
+    suspend fun get(id: Long): TagCandidateEntity?
+
+    @Insert
+    suspend fun insert(candidate: TagCandidateEntity): Long
+
+    @Insert
+    suspend fun insertAll(candidates: List<TagCandidateEntity>): List<Long>
+
+    @Update
+    suspend fun update(candidate: TagCandidateEntity)
+
+    @Query("UPDATE tag_candidates SET status = :status, errorMessage = :error, updatedAt = :now WHERE id = :id")
+    suspend fun setStatus(id: Long, status: String, error: String, now: Long)
+
+    @Query("DELETE FROM tag_candidates WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface TagBackupDao {
+    @Query("SELECT * FROM tag_edit_backups WHERE undone = 0 ORDER BY appliedAt DESC, id DESC")
+    fun observeActive(): Flow<List<TagEditBackupEntity>>
+
+    @Query("SELECT * FROM tag_edit_backups WHERE undone = 0 ORDER BY appliedAt DESC, id DESC LIMIT 1")
+    suspend fun latestActive(): TagEditBackupEntity?
+
+    @Query("SELECT * FROM tag_edit_backups WHERE operationId = :operationId AND undone = 0 ORDER BY id ASC")
+    suspend fun activeForOperation(operationId: String): List<TagEditBackupEntity>
+
+    @Insert
+    suspend fun insert(backup: TagEditBackupEntity): Long
+
+    @Query("UPDATE tag_edit_backups SET undone = 1, undoneAt = :now WHERE id = :id")
+    suspend fun markUndone(id: Long, now: Long)
 }

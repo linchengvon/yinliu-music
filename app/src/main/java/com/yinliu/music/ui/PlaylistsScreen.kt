@@ -234,7 +234,12 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
         }
     }
     if (showAdd && summary != null) {
-        AddSongsDialog(vm = vm, playlistId = playlistId, playlistName = summary.playlist.name, onDismiss = { showAdd = false })
+        AddSongsDialog(
+            vm = vm,
+            playlistId = playlistId,
+            playlistName = summary.playlist.name,
+            onDismiss = { showAdd = false }
+        )
     }
     if (showRename && summary != null) {
         TextInputDialog(title = "重命名歌单", initial = summary.playlist.name, confirmLabel = "保存", onDismiss = { showRename = false }, onConfirm = { vm.renamePlaylist(playlistId, it); showRename = false })
@@ -251,23 +256,55 @@ fun PlaylistDetailScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit
 }
 
 @Composable
-fun AddSongsDialog(vm: MainViewModel, playlistId: Long, playlistName: String, onDismiss: () -> Unit) {
+fun AddSongsDialog(
+    vm: MainViewModel,
+    playlistId: Long,
+    playlistName: String,
+    onDismiss: () -> Unit
+) {
     val songs by vm.songs.collectAsState()
+    val queue by remember(playlistId) { vm.queueFor(playlistId) }.collectAsState(initial = emptyList())
+    // Same-song occurrences are counted independently for this playlist. Keep zeroes visible
+    // for every library track so omissions can be checked before leaving this window.
+    val occurrenceCounts = remember(queue) { queue.groupingBy { it.song.uri }.eachCount() }
+    val colors = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("添加到「$playlistName」", fontWeight = FontWeight.Bold, fontSize = 19.sp)
                 Spacer(Modifier.height(4.dp))
-                Text("每点一次 + 就新增一个独立出现项，可以重复添加同一首歌。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                Text("每点一次 + 就新增一个独立出现项，可以重复添加同一首歌。每首歌下方的次数实时统计它在本歌单中的出现项。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 Spacer(Modifier.height(10.dp))
                 if (songs.isEmpty()) {
                     EmptyHint(Icons.Rounded.PlaylistAdd, "曲库还没有歌曲", "先关闭窗口，在首页扫描本机或导入文件夹。")
                 } else {
                     LazyColumn(Modifier.weight(1f, fill = false)) {
                         items(songs, key = { it.uri }) { song ->
-                            SongRow(song, onClick = { vm.addToPlaylist(playlistId, song.uri) }, trailing = {
-                                IconButton(onClick = { vm.addToPlaylist(playlistId, song.uri) }) { Icon(Icons.Rounded.Add, contentDescription = "添加 ${song.title}", tint = MaterialTheme.colorScheme.primary) }
-                            })
+                            val addedCount = occurrenceCounts[song.uri] ?: 0
+                            SongRow(
+                                song,
+                                onClick = { vm.addToPlaylist(playlistId, song.uri) },
+                                trailing = {
+                                    IconButton(onClick = { vm.addToPlaylist(playlistId, song.uri) }) {
+                                        Icon(Icons.Rounded.Add, contentDescription = "添加 ${song.title}，本歌单已添加 $addedCount 次", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                                supportingContent = {
+                                    Surface(
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = if (addedCount > 0) colors.primaryContainer else colors.surfaceVariant,
+                                        contentColor = if (addedCount > 0) colors.onPrimaryContainer else colors.onSurfaceVariant
+                                    ) {
+                                        Text(
+                                            "本歌单已添加 $addedCount 次",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            )
                         }
                     }
                 }

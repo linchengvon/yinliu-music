@@ -14,4 +14,8 @@ interface MusicExtension {
     /** Renders this feature's own section inside the host's scrolling home column. */
     @Composable
     fun HomeEntry()
+
+    /** Optional private feature preferences. The public build has no extensions, so nothing renders. */
+    @Composable
+    fun SettingsSection() {}
 }

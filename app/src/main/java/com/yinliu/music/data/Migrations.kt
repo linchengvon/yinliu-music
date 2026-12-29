@@ -67,3 +67,41 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
     }
 }
+
+/** v2 → v3：只追加 AI 标签提案与写入备份，不动歌曲、播放队列、历史、统计或报告。 */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `tag_candidates` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `origin` TEXT NOT NULL,
+                `songUri` TEXT NOT NULL, `fileName` TEXT NOT NULL,
+                `originalTitle` TEXT NOT NULL, `originalArtist` TEXT NOT NULL, `originalAlbum` TEXT NOT NULL,
+                `sourceTitle` TEXT NOT NULL, `sourceCreator` TEXT NOT NULL, `sourceDescription` TEXT NOT NULL,
+                `sourcePart` TEXT NOT NULL, `scanTreeUri` TEXT, `proposedTitle` TEXT NOT NULL,
+                `proposedArtist` TEXT NOT NULL, `proposedAlbum` TEXT NOT NULL, `confidence` REAL NOT NULL,
+                `evidence` TEXT NOT NULL, `sourceNote` TEXT NOT NULL, `inferenceOnly` INTEGER NOT NULL,
+                `needsReview` INTEGER NOT NULL, `status` TEXT NOT NULL, `errorMessage` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tag_candidates_songUri` ON `tag_candidates` (`songUri`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tag_candidates_status` ON `tag_candidates` (`status`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tag_candidates_createdAt` ON `tag_candidates` (`createdAt`)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `tag_edit_backups` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `operationId` TEXT NOT NULL,
+                `origin` TEXT NOT NULL, `songUri` TEXT NOT NULL,
+                `originalTitle` TEXT NOT NULL, `originalArtist` TEXT NOT NULL, `originalAlbum` TEXT NOT NULL,
+                `appliedTitle` TEXT NOT NULL, `appliedArtist` TEXT NOT NULL, `appliedAlbum` TEXT NOT NULL,
+                `scanTreeUri` TEXT, `appliedAt` INTEGER NOT NULL, `undone` INTEGER NOT NULL, `undoneAt` INTEGER
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tag_edit_backups_operationId` ON `tag_edit_backups` (`operationId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tag_edit_backups_undone` ON `tag_edit_backups` (`undone`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tag_edit_backups_appliedAt` ON `tag_edit_backups` (`appliedAt`)")
+    }
+}
