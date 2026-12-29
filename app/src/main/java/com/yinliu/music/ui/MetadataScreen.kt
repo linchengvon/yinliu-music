@@ -125,7 +125,7 @@ fun MetadataScreen(vm: MainViewModel, songs: List<SongEntity>, onBack: () -> Uni
                         }
                         Spacer(Modifier.height(11.dp))
                         GuardLine(Icons.Rounded.Wifi, "默认不联网。只有你配置并点击“开始检查”或下载时，才会向你的 AI 接口发送歌名/文件名等候选元数据，不传音频文件。")
-                        GuardLine(Icons.Rounded.Search, "联网搜索${if (searchEnabled) "已开启" else "已关闭"}：${if (searchEnabled) "有歌名或文件名线索时，应用直接用曲名/歌手搜索百度网页，失败再试必应，把实际结果的标题与摘要交给 AI 核对；只有连标题线索都没有时才比对本地曲库，本地候选不是网页证据，必须人工确认。" else "不访问搜索引擎；AI 只能凭现有信息推断，全部标为“推断”，不会自动写入。"}")
+                        GuardLine(Icons.Rounded.Search, "联网搜索${if (searchEnabled) "已开启" else "已关闭"}：${if (searchEnabled) "有歌名或分P线索时，应用先从标题提取干净歌名查询 iTunes 公开音乐目录（JP/US）；目录无命中再查百度、必应网页，把真实结果的标题与摘要交给 AI 核对；只有连标题线索都没有时才比对本地曲库，本地候选不是网页证据，必须人工确认。" else "不访问搜索引擎；AI 只能凭现有信息推断，全部标为“推断”，不会自动写入。"}")
                         GuardLine(Icons.Rounded.FactCheck, "模型的自报置信度只是线索。本地歌曲不会自动改；只有 AI 标签的标题和歌手都出现在应用真实取得的网页结果中、模型≥85%、证据非空且无人工复核标记时，才允许批量确认；仅出现在本地曲库的候选永远按推断处理。仍建议逐条核对。")
                         GuardLine(Icons.Rounded.Restore, "确认前保留原字段备份；同一批高置信写入可一次撤回。撤回只处理最近一批，不碰歌单、历史与统计数据。")
                     }
@@ -147,7 +147,7 @@ fun MetadataScreen(vm: MainViewModel, songs: List<SongEntity>, onBack: () -> Uni
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("联网搜索（元数据核对）", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-                                Text("开启后优先发曲名/歌手到百度网页搜索（失败再试必应）；仅当标题和文件名都没有线索时才查本地曲库。标题、歌手须出现在网页结果中才保留高置信，否则降级为推断；关闭时只做推断。", fontSize = 10.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
+                                Text("开启后先提取干净歌名检索 iTunes 公开音乐目录（JP/US），目录无命中再查百度、必应网页。返回的目录候选中标题与歌手须一致，或网页摘要须真实出现标题和歌手，才保留高置信，否则降级为推断；仅当标题和文件名都没有线索时才查本地曲库。关闭时只做推断。", fontSize = 10.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
                             }
                             Switch(checked = searchEnabled, enabled = !ui.running, onCheckedChange = { vm.setAiSearchEnabled(it) })
                         }

@@ -1,6 +1,29 @@
 # 心乐 XINLE 公开版 · 验收报告
 
-当前版本：`1.6.1-public`（基础 `versionName 1.6.1`，`versionCode 11`，`applicationId com.yinliu.music.public`）。记录日期：2026-12-29（Asia/Shanghai）。本报告适用于公开版 1.6.1；旧版本结论仅在对应历史记录中参考。
+## 1.6.2 验收（2026-12-29）
+
+当前版本：`1.6.2-public`（基础 `versionName 1.6.2`，`versionCode 12`，`applicationId com.yinliu.music.public`）。本报告记录公开版共享的元数据检索修复与最终公开包验收；以下旧版内容仅作历史保留。
+
+| 项目 | 1.6.2 实测结果 |
+| --- | --- |
+| 公开签名 APK | `xinle-public-1.6.2.apk`，**15,492,669 字节**，SHA-256 `e1a83f44b4cf2d1217d1451e9675851ca72b878532a80708f94236c68ecd89c8` |
+| 校验清单 | `SHA256SUMS-xinle-public-v1.6.2.txt`，89 字节，SHA-256 `e52cf373619b061a8572d7f18a2fef5448fe20f639325e9aab1e39d60e64df58` |
+| 签名与对齐 | APK Signature Scheme v2 验证通过；`zipalign -P 16 -c -v 4` 成功；与完整版沿用发布身份，仓库不含私钥或口令 |
+| 包标识 | `com.yinliu.music.public` / `1.6.2-public`，`versionCode 12`，应用显示名“心乐” |
+| 自动化单测 | `testPublicReleaseUnitTest` **96 项**：94 通过、0 failure、0 error、2 项需显式开启的真实搜索测试按策略跳过；另在完整源以 `LIVE_METADATA_SEARCH=true` 实测真实目录回归通过 |
+| Lint | `lintPublicRelease` 成功：0 Error、14 Warning、3 Information，无新增阻断 |
+| 权限与隔离 | 公开签名 APK 合并清单恰为 8 项权限，与 1.6.1 一致；不新增权限，不包含私有下载入口、实现或提示词 |
+
+- **修复内容**：标签管家开启“联网搜索”后，优先查询 Apple iTunes 公开音乐目录（JP／US）的真实曲名、歌手、专辑，至多 3 条经清洗的去噪查询、每目录最多 5 条、合并最多 8 条；整轮目录查询无可用命中时才回退百度／必应网页摘要。编号分 P 标题、尾部技术占位与泛化词会被清理；上传者或推断字段不冒充歌手。模型建议须匹配客户端实际取得的记录或网页证据，不能凭自称搜索获得自动写入依据。公开版仍不包含下载、下载后自动识别及任何私有提示词。
+- **验证与边界**：真实目录回归用下载分 P `2-10.愛の残滓_new_file(2)_x264` 的派生线索取得 `愛の残滓`、`藍月なくる` 及非空专辑的 iTunes 命中；该证据来自公开源共享客户端，完整版与公开版共用。本轮未对真实第三方 AI 端点做端到端生成／写回验收，也未新增界面录屏；外部目录与搜索服务的可用性、覆盖和第三方模型质量不由本应用保证。
+- 最终签名公开包在 Android 12 AVD 覆盖安装并启动成功，包管理器回读 `versionName=1.6.2-public` / `versionCode=12`，进程存活且无对应崩溃日志。
+- 其他验证范围与限制继续适用于本版；旧版“仅百度／必应”及旧哈希、旧版本号是当时历史，不代表当前 1.6.2。
+
+---
+
+## 历史基线：1.6.1 验收
+
+当时版本：`1.6.1-public`（基础 `versionName 1.6.1`，`versionCode 11`，`applicationId com.yinliu.music.public`）。记录日期：2026-12-29（Asia/Shanghai）。本报告适用于公开版 1.6.1；旧版本结论仅在对应历史记录中参考。
 
 ## 1. 交付物与可复验结果
 

@@ -931,7 +931,7 @@ class MainViewModel @Inject constructor(
     fun setAiSearchEnabled(enabled: Boolean) {
         searchPrefs.edit().putBoolean("enabled", enabled).commit()
         _aiSearchEnabled.value = enabled
-        message(if (enabled) "已启用元数据联网搜索：有歌名或文件名线索时直接查询百度网页（失败再试必应），把结果交给 AI；只有连标题线索都没有时才比对本地曲库" else "已关闭联网搜索：AI 缺失信息仅作推断并标记待确认，不自动写入")
+        message(if (enabled) "已启用元数据联网搜索：先从标题或分P提取歌名查询 iTunes 音乐目录，目录无命中再查百度/必应网页；结果交给 AI 核对，只有连标题线索都没有时才比对本地曲库" else "已关闭联网搜索：AI 缺失信息仅作推断并标记待确认，不自动写入")
     }
 
     fun selectMetadataSong(uri: String?) { _metadataSelectedUri.value = uri }
@@ -1039,11 +1039,11 @@ class MainViewModel @Inject constructor(
                 val search: MetadataSearchResult? = if (searchRequested) {
                     _metadataUi.update {
                         it.copy(message = if (MetadataSearchProtocol.usesWebSearch(item.source))
-                            "正在用百度/必应搜索网页：${item.source.fileName.take(40)}"
+                            "正在查询 iTunes 音乐目录：${item.source.fileName.take(40)}"
                         else "没有可搜索的标题线索，正在比对本地曲库：${item.source.fileName.take(40)}")
                     }
                     withContext(Dispatchers.IO) {
-                        lookupMetadata(item.source, searchClient) {
+                        lookupMetadata(source = item.source, client = searchClient) {
                             metadataRepository.getAllSongs().map { song ->
                                 MetadataLibraryEntry(
                                     uri = song.uri, title = song.title, artist = song.artist, album = song.album,
@@ -1064,7 +1064,7 @@ class MainViewModel @Inject constructor(
                         withContext(Dispatchers.IO) { metadataRepository.recordFailed(item.source, item.uri, item.origin, clean) }
                     }
                     is SummaryResult.Success -> {
-                        val proposal = MetadataProtocol.parseResponse(result.content, search).getOrNull()
+                        val proposal = MetadataProtocol.parseResponse(result.content, search, item.source).getOrNull()
                         if (proposal == null) {
                             failed++
                             val clean = "AI 响应无法解析或缺少有效的标签字段"
@@ -1088,7 +1088,7 @@ class MainViewModel @Inject constructor(
                 it.copy(
                     running = false, currentTitle = "", error = lastError,
                     message = if (failed > 0) "检查完成：$proposals 条提案待确认，$failed 首请求或解析失败，原标签保持不变"
-                    else if (searchRequested) "检查完成：$proposals 条待确认（$verifiedSearchCount 条网页结果可核对，$libraryCount 首无标题线索改查本地曲库，其余按推断处理），未自动改写任何标签"
+                    else if (searchRequested) "检查完成：$proposals 条待确认（$verifiedSearchCount 条已与真实目录/网页结果核对，$libraryCount 首无标题线索改查本地曲库，其余按推断处理），未自动改写任何标签"
                     else "检查完成：已为 $proposals 首生成待确认提案，未自动改写任何标签"
                 )
             }
