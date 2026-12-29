@@ -9,8 +9,8 @@ import java.nio.charset.StandardCharsets
 enum class MetadataLookupKind { WEB_SEARCH, LOCAL_LIBRARY }
 
 /**
- * One search result or one local-library candidate. Web-search hits are raw title/snippet
- * evidence from Baidu or Bing; only the legacy structured form fills artist and album.
+ * One search result or one local-library candidate. Structured music-catalog hits carry
+ * title/artist/album; fallback Baidu or Bing hits are raw title/snippet evidence.
  */
 data class MetadataSearchHit(
     val title: String,
@@ -29,7 +29,7 @@ data class MetadataSearchResult(
     val hits: List<MetadataSearchHit> = emptyList(),
     val note: String = "",
     val kind: MetadataLookupKind = MetadataLookupKind.WEB_SEARCH,
-    val provider: String = "网页搜索"
+    val provider: String = "联网检索"
 ) {
     val usedWebSearch: Boolean get() = kind == MetadataLookupKind.WEB_SEARCH
     val usedLibraryComparison: Boolean get() = kind == MetadataLookupKind.LOCAL_LIBRARY
@@ -39,16 +39,18 @@ data class MetadataSearchResult(
 }
 
 /**
- * Pure routing/parsing rules. A usable song-title clue always means direct public web search;
- * comparing the user's library is reserved for files where even title and filename carry no
- * usable name clue.
+ * Pure routing/parsing rules. A usable song-title clue always means direct public catalog/web
+ * lookup; comparing the user's library is reserved for files where even title and filename carry
+ * no usable name clue.
  */
 object MetadataSearchProtocol {
     const val BAIDU_ENDPOINT = "https://www.baidu.com/s"
     const val BING_ENDPOINT = "https://cn.bing.com/search"
+    const val ITUNES_ENDPOINT = "https://itunes.apple.com/search"
     const val MAX_RESPONSE_BYTES = 4_000_000
     const val MAX_RESPONSE_CHARS = 4_000_000
-    const val MAX_HITS = 4
+    const val MAX_HITS = 8
+    const val MAX_QUERIES = 3
     const val MAX_TITLE_CHARS = 160
     const val MAX_SNIPPET_CHARS = 560
 
@@ -62,6 +64,13 @@ object MetadataSearchProtocol {
     private val whitespace = Regex("\\s+")
     private val tokenSeparators = Regex("[\\s\\-_]+")
     private val digits = Regex("[0-9]+")
+    private val quotedClue = Regex("[《「『]([^《》「」『』]{1,80})[》」』]")
+    private val trackPrefix = Regex("^\\s*[0-9]+(?:\\s*[-._]\\s*[0-9]+)*\\s*[.、:：\\-]?\\s*")
+    private val technicalSuffix = Regex("(?i)[\\s_-]+(?:new[ _-]?file|x264|x265|h264|h265|aac|flac|official|audio|video|lyrics?|mv|hd|4k)(?:[\\s_(].*)?$")
+    private val genericPartTitles = setOf(
+        "正片", "完整版", "高清", "超清", "蓝光", "纯享", "现场", "舞台", "花絮", "预告",
+        "mv", "video", "official", "live", "p1", "p2", "完整", "原画"
+    )
 
     private fun cleaned(value: String): String =
         value.trim().replace(audioExtension, "").replace('_', ' ').replace(whitespace, " ").trim()
@@ -91,19 +100,77 @@ object MetadataSearchProtocol {
             ?: cleaned(source.sourceTitle).takeIf { it.isNotBlank() && !looksLikeGenericTitle(it) }
             ?: meaningfulFileStem(source.fileName)
 
+    private fun normalizedLoose(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun tidyClue(value: String): String =
+        cleaned(value).trim(' ', '-', '—', '/', '|', '，', ',', '。', '.', '、', '：', ':').take(80)
+
+    private fun quotedClues(value: String): List<String> =
+        quotedClue.findAll(value).map { tidyClue(it.groupValues[1]) }
+            .filter { it.length >= 2 && !looksLikeGenericTitle(it) }.toList()
+
+    /** A numbered/technical part title such as "2-10.愛の残滓_new_file(2)_x264" still names the song. */
+    private fun partTitleClues(value: String): List<String> {
+        if (value.isBlank()) return emptyList()
+        val quoted = quotedClues(value)
+        if (quoted.isNotEmpty()) return quoted
+        val base = technicalSuffix.replace(trackPrefix.replace(cleaned(value), ""), "")
+            .trim(' ', '-', '—', '/', '|', '，', ',', '。', '.', '、')
+            .take(80)
+        return if (base.length >= 2 && base.lowercase() !in genericPartTitles && !looksLikeGenericTitle(base)) {
+            listOf(base)
+        } else emptyList()
+    }
+
+    /**
+     * Uploaders are stored as provisional "artist" tags on downloaded audio. They must never be
+     * appended to a catalog query as if they were the song's performer.
+     */
+    private fun knownArtistClue(source: MetadataSourceInfo): String {
+        val artist = cleaned(source.artist)
+        if (artist.isBlank() || MetadataProtocol.isMissingArtist(artist) || looksLikeGenericTitle(artist)) return ""
+        val key = normalizedLoose(artist)
+        if (key.isBlank()) return ""
+        val provisional = listOf(source.sourceCreator, source.sourceTitle)
+            .map(::normalizedLoose).filter { it.isNotBlank() }
+        return if (key in provisional) "" else artist
+    }
+
+    private fun candidateBases(source: MetadataSourceInfo): List<String> {
+        val out = LinkedHashSet<String>()
+        partTitleClues(source.partTitle).forEach { out += it }
+        quotedClues(source.title).forEach { out += it }
+        quotedClues(source.sourceTitle).forEach { out += it }
+        val direct = titleClue(source)
+        if (direct != null && !quotedClue.containsMatchIn(direct)) {
+            tidyClue(direct).takeIf { it.length >= 2 && !looksLikeGenericTitle(it) }?.let { out += it }
+        }
+        return out.toList()
+    }
+
     /** True whenever the user's title or filename supplies a name; this takes priority over library comparison. */
     fun usesWebSearch(source: MetadataSourceInfo): Boolean = titleClue(source) != null
 
     /**
-     * Direct Baidu/Bing query. Only title-like fields and a known artist are used; uploader,
-     * description, audio bytes, file paths and unrelated library entries never enter the query.
+     * Bounded query list for the music-catalog request. Clean song-name clues are extracted from
+     * bracketed titles and numbered part titles; a known artist is appended only when it is not
+     * just the download's provisional uploader. Description text, audio bytes, file paths and
+     * unrelated library entries never enter a query.
      */
-    fun buildQuery(source: MetadataSourceInfo): String {
-        val title = titleClue(source) ?: return ""
-        val artist = source.artist.takeIf { !MetadataProtocol.isMissingArtist(it) }.orEmpty()
-        val artistClean = cleaned(artist).takeIf { it.isNotBlank() && !looksLikeGenericTitle(it) }.orEmpty()
-        return "$title $artistClean".trim().take(120)
+    fun buildQueries(source: MetadataSourceInfo): List<String> {
+        val bases = candidateBases(source)
+        if (bases.isEmpty()) return emptyList()
+        val artist = knownArtistClue(source)
+        val queries = LinkedHashSet<String>()
+        for ((index, base) in bases.withIndex()) {
+            val primary = "$base${if (artist.isBlank()) "" else " $artist"}".trim().take(120)
+            queries += primary
+            if (index == 0 && artist.isNotBlank()) queries += base.take(120)
+        }
+        return queries.filter { it.isNotBlank() }.take(MAX_QUERIES)
     }
+
+    fun buildQuery(source: MetadataSourceInfo): String = buildQueries(source).firstOrNull().orEmpty()
 
     private fun decodeHtml(value: String): String {
         val numeric = Regex("&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?")
@@ -176,19 +243,56 @@ object MetadataSearchProtocol {
         }
         return hits
     }
+
+    /**
+     * Parse the documented iTunes Search API result list. Unlike a search-engine snippet, each
+     * row is a structured catalog record with its own track, performer and release fields.
+     */
+    fun parseItunes(json: String, storefront: String, max: Int = MAX_HITS): List<MetadataSearchHit> {
+        if (json.isBlank()) return emptyList()
+        val root = runCatching { AiJson.parse(json, MAX_RESPONSE_CHARS) as? JsonObjectNode }.getOrNull()
+            ?: return emptyList()
+        val rows = root.entries["results"] as? JsonArrayNode ?: return emptyList()
+        val hits = ArrayList<MetadataSearchHit>()
+        val seen = HashSet<String>()
+        val label = storefront.filter { it.isLetterOrDigit() }.uppercase().ifBlank { "公开目录" }
+        for (item in rows.items) {
+            val obj = item as? JsonObjectNode ?: continue
+            fun field(key: String): String =
+                (obj.entries[key] as? JsonStringNode)?.value.orEmpty()
+            val title = field("trackName")
+            val artist = field("artistName")
+            val album = field("collectionName")
+            if (title.isBlank() || artist.isBlank()) continue
+            addHit(
+                hits, seen,
+                MetadataSearchHit(
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    snippet = "iTunes 公开音乐目录记录（商店：$label）",
+                    source = "iTunes $label"
+                ),
+                max
+            )
+            if (hits.size >= max) break
+        }
+        return hits
+    }
 }
 
 /**
- * Small opt-in HTTPS client. With a usable title clue it sends a direct Baidu query and falls back
- * to Bing; there is no music-catalog call. Only derived title/artist text is sent.
+ * Small opt-in HTTPS client. It first queries the public iTunes Search API in the JP and US
+ * storefronts using a clean song-name query, then falls back to direct Baidu/Bing HTML search.
+ * Only derived title/artist text is sent; audio, paths, API keys and raw descriptions are not.
  */
 class MetadataWebSearchClient(
-    private val connectTimeoutMs: Int = 3_500,
-    private val readTimeoutMs: Int = 6_000
+    private val connectTimeoutMs: Int = 2_800,
+    private val readTimeoutMs: Int = 4_800
 ) {
-    private data class Fetched(val html: String? = null, val error: String? = null)
+    private data class Fetched(val body: String? = null, val error: String? = null)
 
-    private fun fetch(url: String): Fetched {
+    private fun fetch(url: String, accept: String): Fetched {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -196,9 +300,9 @@ class MetadataWebSearchClient(
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
                 instanceFollowRedirects = true
-                setRequestProperty("Accept", "text/html,application/xhtml+xml")
-                setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 XinleMusic/1.5.0")
+                setRequestProperty("Accept", accept)
+                setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7")
+                setRequestProperty("User-Agent", "XinleMusic/1.6.2 (Android metadata lookup)")
             }
             val code = connection.responseCode
             if (code !in 200..299) return Fetched(error = "HTTP $code")
@@ -214,7 +318,7 @@ class MetadataWebSearchClient(
                     total += n
                     out.write(buffer, 0, n)
                 }
-                Fetched(html = out.toString(StandardCharsets.UTF_8.name()))
+                Fetched(body = out.toString(StandardCharsets.UTF_8.name()))
             }
         } catch (_: Exception) {
             Fetched(error = "网络不可用")
@@ -223,42 +327,81 @@ class MetadataWebSearchClient(
         }
     }
 
+    private fun searchItunes(query: String, failures: MutableList<String>): List<MetadataSearchHit> {
+        val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+        val hits = ArrayList<MetadataSearchHit>()
+        val seen = HashSet<String>()
+        for (store in listOf("JP", "US")) {
+            val url = "${MetadataSearchProtocol.ITUNES_ENDPOINT}?term=$encoded&media=music&entity=song&limit=5&country=$store"
+            val response = fetch(url, "application/json")
+            if (response.body == null) {
+                failures += "iTunes $store ${response.error ?: "无响应"}"
+                continue
+            }
+            val parsed = MetadataSearchProtocol.parseItunes(response.body, store, MetadataSearchProtocol.MAX_HITS)
+            if (parsed.isEmpty()) failures += "iTunes $store 无匹配"
+            for (hit in parsed) {
+                val key = listOf(hit.title, hit.artist, hit.album, hit.source).joinToString("|").lowercase()
+                if (seen.add(key)) hits += hit
+                if (hits.size >= MetadataSearchProtocol.MAX_HITS) break
+            }
+        }
+        return hits
+    }
+
     fun search(source: MetadataSourceInfo): MetadataSearchResult {
-        val query = MetadataSearchProtocol.buildQuery(source)
-        if (query.isBlank()) {
+        val queries = MetadataSearchProtocol.buildQueries(source)
+        if (queries.isEmpty()) {
             return MetadataSearchResult(
                 query = "", hits = emptyList(),
-                note = "缺少可用于网页搜索的歌名或文件名线索，应改查本地曲库",
+                note = "缺少可用于联网检索的歌名或文件名线索，应改查本地曲库",
                 kind = MetadataLookupKind.LOCAL_LIBRARY, provider = ""
             )
         }
-        val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         val failures = ArrayList<String>()
 
-        val baidu = fetch("${MetadataSearchProtocol.BAIDU_ENDPOINT}?wd=$encoded&ie=utf-8")
-        val baiduHits = MetadataSearchProtocol.parseBaidu(baidu.html.orEmpty())
-        if (baiduHits.isNotEmpty()) {
-            return MetadataSearchResult(
-                query = query, hits = baiduHits,
-                note = "已通过百度网页搜索获取 ${baiduHits.size} 条公开结果",
-                kind = MetadataLookupKind.WEB_SEARCH, provider = "百度"
-            )
+        // One clean query per candidate name; a normal song resolves on the first query.
+        for (query in queries) {
+            val itunesHits = searchItunes(query, failures)
+            if (itunesHits.isNotEmpty()) {
+                return MetadataSearchResult(
+                    query = query, hits = itunesHits,
+                    note = "已通过 iTunes 公开音乐目录（JP/US）获取 ${itunesHits.size} 条可核对曲目记录",
+                    kind = MetadataLookupKind.WEB_SEARCH, provider = "iTunes 音乐目录"
+                )
+            }
         }
-        failures += "百度：" + (baidu.error ?: "未解析到结果")
 
-        val bing = fetch("${MetadataSearchProtocol.BING_ENDPOINT}?q=$encoded&setlang=zh-Hans")
-        val bingHits = MetadataSearchProtocol.parseBing(bing.html.orEmpty())
-        if (bingHits.isNotEmpty()) {
-            return MetadataSearchResult(
-                query = query, hits = bingHits,
-                note = "百度未返回可用结果，已通过必应网页搜索获取 ${bingHits.size} 条公开结果",
-                kind = MetadataLookupKind.WEB_SEARCH, provider = "必应"
-            )
+        // Fallback only when the structured catalog had no usable hit.
+        for (query in queries.take(2)) {
+            val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+            val baidu = fetch("${MetadataSearchProtocol.BAIDU_ENDPOINT}?wd=$encoded&ie=utf-8", "text/html,application/xhtml+xml")
+            val baiduHits = MetadataSearchProtocol.parseBaidu(baidu.body.orEmpty())
+            if (baiduHits.isNotEmpty()) {
+                return MetadataSearchResult(
+                    query = query, hits = baiduHits,
+                    note = "音乐目录无命中，已通过百度网页搜索获取 ${baiduHits.size} 条公开结果",
+                    kind = MetadataLookupKind.WEB_SEARCH, provider = "百度"
+                )
+            }
+            if (baidu.body != null) failures += "百度 ${if (baiduHits.isEmpty()) "无匹配" else "不可用"}"
+
+            val bing = fetch("${MetadataSearchProtocol.BING_ENDPOINT}?q=$encoded&setlang=zh-Hans", "text/html,application/xhtml+xml")
+            val bingHits = MetadataSearchProtocol.parseBing(bing.body.orEmpty())
+            if (bingHits.isNotEmpty()) {
+                return MetadataSearchResult(
+                    query = query, hits = bingHits,
+                    note = "音乐目录与百度无命中，已通过必应网页搜索获取 ${bingHits.size} 条公开结果",
+                    kind = MetadataLookupKind.WEB_SEARCH, provider = "必应"
+                )
+            }
+            if (bing.body == null) failures += "必应 ${bing.error ?: "无响应"}" else failures += "必应无匹配"
         }
-        failures += "必应：" + (bing.error ?: "未解析到结果")
+        val detail = failures.distinct().take(4).joinToString("；").take(120)
         return MetadataSearchResult(
-            query = query, hits = emptyList(),
-            note = "网页搜索暂不可用或没有返回结果（${failures.joinToString("；")}），本次只能按推断处理",
+            query = queries.first(),
+            hits = emptyList(),
+            note = "联网检索暂不可用或没有返回匹配曲目（$detail），本次只能按推断处理",
             kind = MetadataLookupKind.WEB_SEARCH, provider = ""
         )
     }

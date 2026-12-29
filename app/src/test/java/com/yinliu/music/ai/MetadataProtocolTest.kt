@@ -136,6 +136,79 @@ class MetadataProtocolTest {
         assertTrue(proposal.evidence.contains("百度"))
     }
 
+    @Test fun structuredItunesRecordVerifiesTheWholeTupleAndRejectsWrongPairing() {
+        val catalog = MetadataSearchResult(
+            query = "愛の残滓",
+            hits = listOf(
+                MetadataSearchHit(
+                    title = "愛の残滓", artist = "藍月なくる", album = "真実",
+                    snippet = "iTunes 公开音乐目录记录（商店：JP）", source = "iTunes JP"
+                )
+            ),
+            note = "已通过 iTunes 公开音乐目录（JP/US）获取 1 条可核对曲目记录",
+            provider = "iTunes 音乐目录"
+        )
+        val system = MetadataProtocol.buildSystemPrompt(false, true)
+        assertTrue(system.contains("iTunes 公开音乐目录"))
+        assertTrue(system.contains("album 若原简介明确写出"))
+        val user = MetadataProtocol.buildUserPrompt(source, false, true, catalog)
+        assertTrue(user.contains("lookupKind: WEB_SEARCH"))
+        assertTrue(user.contains("provider: iTunes 音乐目录"))
+        assertTrue(user.contains("title=愛の残滓; artist=藍月なくる; album=真実"))
+
+        val raw = """{"title":"愛の残滓","artist":"藍月なくる","album":"猜测专辑","confidence":0.93,"evidence":"目录记录1","source":"iTunes","needsHumanReview":false}"""
+        val verified = MetadataProtocol.parseResponse(raw, catalog).getOrThrow()
+        assertFalse(verified.inferenceOnly)
+        assertFalse(verified.needsReview)
+        assertEquals("愛の残滓", verified.title)
+        assertEquals("藍月なくる", verified.artist)
+        assertEquals("真実", verified.album)
+        assertEquals(0.93, verified.confidence, 0.0001)
+        assertTrue(verified.sourceNote.contains("iTunes 音乐目录"))
+        assertTrue(verified.autoEligible)
+
+        val wrongArtist = raw.replace("藍月なくる", "夜雨制作组")
+        val rejected = MetadataProtocol.parseResponse(wrongArtist, catalog).getOrThrow()
+        assertTrue(rejected.inferenceOnly)
+        assertTrue(rejected.needsReview)
+        assertFalse(rejected.autoEligible)
+        assertTrue(rejected.confidence <= 0.49)
+    }
+
+    @Test fun officialAlbumInDescriptionWinsOverCatalogReleaseWhileUnsupportedAlbumFallsBack() {
+        val officialAlbum = "魔法少女ノ魔女裁判　コンプリートオリジナルサウンドトラック"
+        val actualSource = source.copy(
+            title = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕 - 夜雨制作组.m4a",
+            artist = "夜雨制作组",
+            album = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕",
+            sourceDescription = "本视频中的魔女语与日语字幕文案来源于官方发售的CD《$officialAlbum》。CD中共记载了24首歌曲。"
+        )
+        val catalog = MetadataSearchResult(
+            query = "愛の残滓",
+            hits = listOf(
+                MetadataSearchHit(
+                    title = "愛の残滓", artist = "藍月なくる", album = "真相",
+                    snippet = "iTunes 公开音乐目录记录（商店：JP）", source = "iTunes JP"
+                )
+            ),
+            provider = "iTunes 音乐目录"
+        )
+        val rawOfficial = """{"title":"愛の残滓","artist":"藍月なくる","album":"$officialAlbum","confidence":0.92,"evidence":"目录确认歌名与歌手；简介明示官方CD名称","source":"iTunes JP","needsHumanReview":false}"""
+        val verified = MetadataProtocol.parseResponse(rawOfficial, catalog, actualSource).getOrThrow()
+        assertFalse(verified.inferenceOnly)
+        assertFalse(verified.needsReview)
+        assertTrue(verified.autoEligible)
+        assertEquals("愛の残滓", verified.title)
+        assertEquals("藍月なくる", verified.artist)
+        assertEquals(officialAlbum, verified.album)
+
+        val rawFabricated = rawOfficial.replace(officialAlbum, "模型猜测的专辑")
+        val fallback = MetadataProtocol.parseResponse(rawFabricated, catalog, actualSource).getOrThrow()
+        assertEquals("愛の残滓", fallback.title)
+        assertEquals("藍月なくる", fallback.artist)
+        assertEquals("真相", fallback.album)
+    }
+
     @Test fun unstructuredSearchWithoutArtistEvidenceIsStillInferenceOnly() {
         val search = MetadataSearchResult(
             query = "晴天 某歌手",

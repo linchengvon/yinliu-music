@@ -49,7 +49,50 @@ class MetadataSearchProtocolTest {
         assertTrue(MetadataSearchProtocol.parseBaidu("").isEmpty())
         assertTrue(MetadataSearchProtocol.parseBaidu("<html>no results</html>").isEmpty())
         assertTrue(MetadataSearchProtocol.parseBing("<ul><li>not organic</li></ul>").isEmpty())
+        assertTrue(MetadataSearchProtocol.parseItunes("", "JP").isEmpty())
+        assertTrue(MetadataSearchProtocol.parseItunes("not json", "JP").isEmpty())
+        assertTrue(MetadataSearchProtocol.parseItunes("""{"results":[{"artistName":"no title"}]}""", "JP").isEmpty())
         assertFalse(MetadataSearchResult(kind = MetadataLookupKind.WEB_SEARCH, provider = "").hasVerifiedHits)
+    }
+
+    @Test fun parsesStructuredItunesCatalogRows() {
+        val json = """
+            {"resultCount":3,"results":[
+              {"trackName":"愛の残滓","artistName":"藍月なくる","collectionName":"真実"},
+              {"trackName":"晴天","artistName":"周杰伦","collectionName":"叶惠美"},
+              {"artistName":"缺少标题的记录"}
+            ]}
+        """.trimIndent()
+        val hits = MetadataSearchProtocol.parseItunes(json, "jp")
+        assertEquals(2, hits.size)
+        assertEquals("愛の残滓", hits[0].title)
+        assertEquals("藍月なくる", hits[0].artist)
+        assertEquals("真実", hits[0].album)
+        assertEquals("iTunes JP", hits[0].source)
+        assertTrue(hits[0].snippet.contains("JP"))
+        assertEquals("叶惠美", hits[1].album)
+    }
+
+    @Test fun cleanQueryUsesSongCluesButNeverProvisionalUploader() {
+        val download = MetadataSourceInfo(
+            fileName = "BV1pvkXBtEPn_愛の残滓.m4a",
+            title = "【听见歌姬】《愛の残滓》/《爱之残渣》（原唱：藍月なくる）",
+            artist = "夜雨制作组",
+            album = "【听见歌姬】《愛の残滓》/《爱之残渣》（原唱：藍月なくる）",
+            sourceTitle = "【听见歌姬】《愛の残滓》/《爱之残渣》（原唱：藍月なくる）",
+            sourceCreator = "夜雨制作组",
+            partTitle = "2-10.愛の残滓_new_file(2)_x264"
+        )
+        val queries = MetadataSearchProtocol.buildQueries(download)
+        assertEquals(listOf("愛の残滓", "爱之残渣"), queries)
+        assertFalse(queries.any { it.contains("夜雨制作组") })
+        assertEquals("愛の残滓", MetadataSearchProtocol.buildQuery(download))
+
+        val local = MetadataSourceInfo(
+            fileName = "1-晴天_new_file_x264.m4a",
+            title = "晴天", artist = "周杰伦", album = "未知专辑"
+        )
+        assertEquals(listOf("晴天 周杰伦", "晴天"), MetadataSearchProtocol.buildQueries(local))
     }
 
     @Test fun titleOrFilenameClueAlwaysUsesWebSearchFirst() {
@@ -124,8 +167,29 @@ class MetadataSearchProtocolTest {
         val source = MetadataSourceInfo(fileName = "unknown.mp3", title = "晴天", artist = "周杰伦", album = "未知专辑")
         val result = MetadataWebSearchClient().search(source)
         assertTrue("live search should return real results: ${result.note}", result.hasVerifiedHits)
-        assertTrue(result.provider == "百度" || result.provider == "必应")
+        assertTrue(result.provider == "iTunes 音乐目录" || result.provider == "百度" || result.provider == "必应")
         assertTrue(result.hits.any { (it.title + it.snippet).contains("周杰伦") })
-        assertTrue(result.note.contains("网页搜索"))
+        assertTrue(result.note.contains("网页搜索") || result.note.contains("iTunes"))
+    }
+
+    @Test fun liveItunesCatalogResolvesTheDownloadedSongSinger() {
+        assumeTrue(System.getenv("LIVE_METADATA_SEARCH") == "true")
+        val source = MetadataSourceInfo(
+            fileName = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕 - 夜雨制作组.m4a",
+            title = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕 - 夜雨制作组",
+            artist = "夜雨制作组",
+            album = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕",
+            sourceTitle = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕",
+            sourceCreator = "夜雨制作组",
+            partTitle = "2-10.愛の残滓_new_file(2)_x264",
+            sourceDescription = "本视频中的魔女语与日语字幕文案来源于官方发售的CD《魔法少女ノ魔女裁判　コンプリートオリジナルサウンドトラック》。"
+        )
+        val result = MetadataWebSearchClient().search(source)
+        assertTrue("real catalog should recognize the song: ${result.note}", result.hasVerifiedHits)
+        assertTrue(result.provider.contains("iTunes"))
+        assertTrue(result.note.contains("iTunes"))
+        val hit = result.hits.firstOrNull { it.title == "愛の残滓" && it.artist == "藍月なくる" }
+        assertTrue("catalog should include the verified title/artist tuple: ${result.hits}", hit != null)
+        assertTrue(hit!!.album.isNotBlank())
     }
 }
