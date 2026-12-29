@@ -368,9 +368,15 @@ class MusicRepository @Inject constructor(
     }.getOrNull()
 
     suspend fun requestWritePermission(context: Context, uri: Uri): android.content.IntentSender? {
-        if (uri.authority != MediaStore.AUTHORITY) return null
+        return requestWritePermissions(context, listOf(uri))
+    }
+
+    /** One system consent sheet can cover every MediaStore file in an AI candidate batch. */
+    suspend fun requestWritePermissions(context: Context, uris: List<Uri>): android.content.IntentSender? {
+        val mediaUris = uris.distinct().filter { it.authority == MediaStore.AUTHORITY }
+        if (mediaUris.isEmpty()) return null
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-            return MediaStore.createWriteRequest(context.contentResolver, listOf(uri)).intentSender
+            return MediaStore.createWriteRequest(context.contentResolver, mediaUris).intentSender
         }
         return null
     }

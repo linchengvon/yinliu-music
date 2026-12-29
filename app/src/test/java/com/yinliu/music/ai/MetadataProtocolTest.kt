@@ -111,4 +111,59 @@ class MetadataProtocolTest {
         assertEquals("叶惠美", canonical.album)
         assertTrue(canonical.autoEligible)
     }
+
+    @Test fun unstructuredPublicWebSnippetCanVerifyTitleAndArtistButNotInventedAlbum() {
+        val search = MetadataSearchResult(
+            query = "晴天 周杰伦",
+            hits = listOf(
+                MetadataSearchHit(
+                    title = "晴天 - 百度百科",
+                    snippet = "2003年周杰伦演唱的流行摇滚歌曲，收录于专辑《叶惠美》。",
+                    source = "百度"
+                )
+            ),
+            kind = MetadataLookupKind.WEB_SEARCH,
+            provider = "百度"
+        )
+        val model = """{"title":"晴天","artist":"周杰伦","album":"不存在的专辑","confidence":0.93,"evidence":"百度百科","source":"百度","needsHumanReview":false}"""
+        val proposal = MetadataProtocol.parseResponse(model, search).getOrThrow()
+        assertFalse(proposal.inferenceOnly)
+        assertFalse(proposal.needsReview)
+        assertEquals("晴天", proposal.title)
+        assertEquals("周杰伦", proposal.artist)
+        assertEquals("", proposal.album)
+        assertTrue(proposal.autoEligible)
+        assertTrue(proposal.evidence.contains("百度"))
+    }
+
+    @Test fun unstructuredSearchWithoutArtistEvidenceIsStillInferenceOnly() {
+        val search = MetadataSearchResult(
+            query = "晴天 某歌手",
+            hits = listOf(MetadataSearchHit("晴天 - 百度百科", snippet = "2003年流行的摇滚歌曲，收录于专辑《叶惠美》。", source = "百度")),
+            kind = MetadataLookupKind.WEB_SEARCH,
+            provider = "百度"
+        )
+        val model = """{"title":"晴天","artist":"周杰伦","album":"叶惠美","confidence":0.99,"evidence":"百度查到","source":"百度","needsHumanReview":false}"""
+        val proposal = MetadataProtocol.parseResponse(model, search).getOrThrow()
+        assertTrue(proposal.inferenceOnly)
+        assertTrue(proposal.needsReview)
+        assertTrue(proposal.confidence <= 0.49)
+        assertFalse(proposal.autoEligible)
+    }
+
+    @Test fun localLibraryComparisonNeverBecomesVerifiedEvenWhenTitlesLookSimilar() {
+        val localOnly = MetadataSearchResult(
+            query = "",
+            hits = listOf(MetadataSearchHit("晴天", "周杰伦", "叶惠美", source = "本地曲库")),
+            kind = MetadataLookupKind.LOCAL_LIBRARY,
+            provider = ""
+        )
+        assertFalse(localOnly.usedWebSearch)
+        assertFalse(localOnly.hasVerifiedHits)
+        assertFalse(MetadataSearchResult(kind = MetadataLookupKind.WEB_SEARCH, provider = "百度").hasVerifiedHits)
+        val model = """{"title":"晴天","artist":"周杰伦","album":"叶惠美","confidence":0.999,"evidence":"本地候选","source":"本地曲库","needsHumanReview":false}"""
+        val proposal = MetadataProtocol.parseResponse(model, localOnly).getOrThrow()
+        assertTrue(proposal.inferenceOnly)
+        assertFalse(proposal.autoEligible)
+    }
 }
