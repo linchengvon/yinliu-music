@@ -76,7 +76,7 @@ import com.yinliu.music.ui.theme.ThemeMode
 
 /** 设置页：外观、统计入口、可选 AI 配置与仅由用户主动触发的总结。 */
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Unit, onOpenMetadata: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var showAudioFilter by rememberSaveable { mutableStateOf(false) }
     val audioFilter by vm.audioFilter.collectAsState()
@@ -189,29 +189,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Uni
             }
             Spacer(Modifier.height(12.dp))
 
-            // 元数据补全独立入口：未配置 AI 时会给出提示，不会发送请求或修改标签。
-            val metadataShape = RoundedCornerShape(23.dp)
-            Row(
-                Modifier.fillMaxWidth().clip(metadataShape)
-                    .background(Brush.horizontalGradient(listOf(colors.surface, colors.primaryContainer.copy(alpha = 0.48f))))
-                    .border(1.dp, colors.primary.copy(alpha = 0.18f), metadataShape)
-                    .clickable(onClick = onOpenMetadata).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(colors.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = colors.primary, modifier = Modifier.size(23.dp))
-                }
-                Spacer(Modifier.width(11.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("AI 标签管家", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = colors.onSurface)
-                    Text("只补缺失元数据 · 高置信才可写 · 可逐条确认或撤回", fontSize = 11.sp, color = colors.onSurfaceVariant)
-                }
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "打开 AI 标签管家", tint = colors.primary)
+            // 私有扩展（例如 B 站 Cookie）只在这里出现，由编译进来的模块自行渲染。
+            vm.extensions.forEach { extension ->
+                extension.SettingsSection()
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(12.dp))
 
             // AI：默认不配置、不联网。Key 加密落盘后绝不回显/记录。
             SectionCard {
@@ -270,7 +252,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Uni
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("补全元数据时启用联网搜索", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-                        Text("默认关闭。开启后，应用先从标题或分P提取干净歌名查询 iTunes 公开音乐目录（日本/美国），只发送这些检索词；目录无命中再依次查询百度、必应网页。只有连标题线索都没有时才比对本地曲库。返回的目录记录（标题/歌手/专辑）或网页摘要交 AI 核对；此搜索过程不上传音频、简介、文件路径或密钥。", fontSize = 11.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant)
+                        Text("默认关闭。开启后，应用按标题或分P提取干净歌名，先查百度；百度失败或无结果再查必应。只发送检索词，只取首次成功搜索的第一条自然结果交给 AI 提取标签，不查询公开音乐目录，也不使用置信度评分。只有连标题线索都没有时才比对本地曲库；此搜索过程不上传音频、简介、文件路径或密钥。", fontSize = 11.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
                     Switch(checked = searchEnabled, onCheckedChange = { vm.setAiSearchEnabled(it) })
@@ -295,16 +277,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenStats: () -> Uni
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.primary)
                         Spacer(Modifier.width(9.dp)); Text("正在等待 AI 回应，本地音乐照常播放…", fontSize = 12.sp, color = colors.onSurfaceVariant)
-                    }
-                }
-                if (error != null) {
-                    Spacer(Modifier.height(12.dp))
-                    Surface(shape = RoundedCornerShape(15.dp), color = colors.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
-                            Icon(Icons.Rounded.Info, null, tint = colors.onErrorContainer, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text(error!!, fontSize = 12.sp, lineHeight = 18.sp, color = colors.onErrorContainer)
-                        }
                     }
                 }
                 if (summary != null) {

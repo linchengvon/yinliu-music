@@ -3,6 +3,7 @@ package com.yinliu.music.ai
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -27,6 +28,10 @@ class MetadataSearchProtocolTest {
         </body></html>
     """.trimIndent()
 
+    private val webSource = MetadataSourceInfo(
+        fileName = "unknown.mp3", title = "晴天", artist = "周杰伦", album = "未知专辑"
+    )
+
     @Test fun parsesRealBaiduShapeDeduplicatesAndBoundsReturnedResults() {
         val hits = MetadataSearchProtocol.parseBaidu(baiduHtml)
         assertEquals(2, hits.size)
@@ -35,6 +40,7 @@ class MetadataSearchProtocolTest {
         assertTrue(hits[0].snippet.contains("叶惠美"))
         assertEquals("百度", hits[0].source)
         assertTrue(hits[0].artist.isBlank())
+        assertEquals(1, MetadataSearchProtocol.parseBaidu(baiduHtml, max = 1).size)
         assertFalse(hits.joinToString().contains("audio.example"))
     }
 
@@ -43,34 +49,15 @@ class MetadataSearchProtocolTest {
         assertEquals(listOf("晴天 - 百度百科", "晴天歌词"), hits.map { it.title })
         assertTrue(hits[0].snippet.contains("周杰伦"))
         assertEquals("必应", hits[0].source)
+        assertEquals(1, MetadataSearchProtocol.parseBing(bingHtml, max = 1).size)
     }
 
     @Test fun malformedOrEmptyRepliesYieldNoEvidence() {
         assertTrue(MetadataSearchProtocol.parseBaidu("").isEmpty())
         assertTrue(MetadataSearchProtocol.parseBaidu("<html>no results</html>").isEmpty())
         assertTrue(MetadataSearchProtocol.parseBing("<ul><li>not organic</li></ul>").isEmpty())
-        assertTrue(MetadataSearchProtocol.parseItunes("", "JP").isEmpty())
-        assertTrue(MetadataSearchProtocol.parseItunes("not json", "JP").isEmpty())
-        assertTrue(MetadataSearchProtocol.parseItunes("""{"results":[{"artistName":"no title"}]}""", "JP").isEmpty())
-        assertFalse(MetadataSearchResult(kind = MetadataLookupKind.WEB_SEARCH, provider = "").hasVerifiedHits)
-    }
-
-    @Test fun parsesStructuredItunesCatalogRows() {
-        val json = """
-            {"resultCount":3,"results":[
-              {"trackName":"愛の残滓","artistName":"藍月なくる","collectionName":"真実"},
-              {"trackName":"晴天","artistName":"周杰伦","collectionName":"叶惠美"},
-              {"artistName":"缺少标题的记录"}
-            ]}
-        """.trimIndent()
-        val hits = MetadataSearchProtocol.parseItunes(json, "jp")
-        assertEquals(2, hits.size)
-        assertEquals("愛の残滓", hits[0].title)
-        assertEquals("藍月なくる", hits[0].artist)
-        assertEquals("真実", hits[0].album)
-        assertEquals("iTunes JP", hits[0].source)
-        assertTrue(hits[0].snippet.contains("JP"))
-        assertEquals("叶惠美", hits[1].album)
+        assertFalse(MetadataSearchResult(kind = MetadataLookupKind.WEB_SEARCH, provider = "").hasWebHit)
+        assertNull(MetadataSearchResult(note = "无首条结果").firstWebHit)
     }
 
     @Test fun cleanQueryUsesSongCluesButNeverProvisionalUploader() {
@@ -123,22 +110,22 @@ class MetadataSearchProtocolTest {
             MetadataLibraryEntry("uri://jay2", "夜曲", "周杰伦", "十一月的萧邦", "jay2.mp3"),
             MetadataLibraryEntry("uri://other", "晴天", "其他歌手", "其他专辑", "other.mp3")
         )
-        val titled = MetadataSourceInfo(fileName = "x.mp3", title = "晴天", artist = "周杰伦")
+        val titled = webSource.copy(fileName = "x.mp3")
         var webCalls = 0
         var libraryCalls = 0
         val webHit = MetadataSearchResult(
             query = "晴天 周杰伦", hits = listOf(MetadataSearchHit("晴天 - 百度百科", snippet = "2003年周杰伦演唱的歌曲", source = "百度")),
             kind = MetadataLookupKind.WEB_SEARCH, provider = "百度"
         )
-        val webResult = lookupMetadata(titled, searchWeb = { webCalls++; webHit }, loadLibrary = { libraryCalls++; catalog })
+        val webResult = lookupMetadata(titled, loadLibrary = { libraryCalls++; catalog }, searchWeb = { webCalls++; webHit })
         assertTrue(webResult.usedWebSearch)
         assertEquals(1, webCalls)
         assertEquals(0, libraryCalls)
         assertTrue(MetadataLibraryMatcher.match(titled, catalog).isEmpty())
 
         // Web failure is still not permission to silently replace web search with library comparison.
-        val failed = lookupMetadata(titled, searchWeb = { webCalls++; MetadataSearchResult(query = "晴天 周杰伦", note = "网络不可用") }, loadLibrary = { libraryCalls++; catalog })
-        assertFalse(failed.hasVerifiedHits)
+        val failed = lookupMetadata(titled, loadLibrary = { libraryCalls++; catalog }, searchWeb = { webCalls++; MetadataSearchResult(query = "晴天 周杰伦", provider = "百度", note = "网络不可用") })
+        assertFalse(failed.hasWebHit)
         assertEquals(2, webCalls)
         assertEquals(0, libraryCalls)
 
@@ -146,50 +133,92 @@ class MetadataSearchProtocolTest {
         val local = lookupMetadata(untitled, searchWeb = { webCalls++; error("web must not run without a title clue") }, loadLibrary = { libraryCalls++; catalog })
         assertTrue(local.usedLibraryComparison)
         assertFalse(local.usedWebSearch)
-        assertFalse(local.hasVerifiedHits)
+        assertFalse(local.hasWebHit)
         assertEquals(2, webCalls)
         assertEquals(1, libraryCalls)
         assertEquals(listOf("夜曲", "晴天"), local.hits.map { it.title })
         assertTrue(local.hits.all { it.source == "本地曲库" && it.snippet.startsWith("本地曲库") })
 
         val localProposal = MetadataProtocol.parseResponse(
-            """{"title":"晴天","artist":"周杰伦","album":"叶惠美","confidence":0.99,"evidence":"本地曲库候选1","source":"本地曲库","needsHumanReview":false}""",
+            """{"title":"晴天","artist":"周杰伦","album":"叶惠美","confidence":0.99,"evidence":"本地曲库候选1","needsHumanReview":false}""",
             local
         ).getOrThrow()
-        assertTrue(localProposal.inferenceOnly)
-        assertTrue(localProposal.needsReview)
-        assertFalse(localProposal.autoEligible)
-        assertTrue(localProposal.confidence <= 0.49)
+        assertFalse(localProposal.fromWebLookup)
+        assertTrue(localProposal.sourceNote.contains("本地曲库"))
     }
 
-    @Test fun livePublicWebSearchReturnsActualBaiduOrBingHits() {
-        assumeTrue(System.getenv("LIVE_METADATA_SEARCH") == "true")
-        val source = MetadataSourceInfo(fileName = "unknown.mp3", title = "晴天", artist = "周杰伦", album = "未知专辑")
-        val result = MetadataWebSearchClient().search(source)
-        assertTrue("live search should return real results: ${result.note}", result.hasVerifiedHits)
-        assertTrue(result.provider == "iTunes 音乐目录" || result.provider == "百度" || result.provider == "必应")
-        assertTrue(result.hits.any { (it.title + it.snippet).contains("周杰伦") })
-        assertTrue(result.note.contains("网页搜索") || result.note.contains("iTunes"))
+    @Test fun clientUsesBaiduFirstAndReturnsOnlyItsFirstOrganicHit() {
+        val urls = ArrayList<String>()
+        val client = MetadataWebSearchClient(testFetcher = MetadataHttpFetcher { url, _ ->
+            urls += url
+            when {
+                url.startsWith(MetadataSearchProtocol.BAIDU_ENDPOINT) -> baiduHtml
+                url.startsWith(MetadataSearchProtocol.BING_ENDPOINT) -> bingHtml
+                else -> error("unexpected lookup endpoint: $url")
+            }
+        })
+        val result = client.search(webSource)
+        assertEquals("百度", result.provider)
+        assertEquals(1, result.hits.size)
+        assertEquals("晴天 - 百度百科", result.firstWebHit?.title)
+        assertTrue(result.note.contains("首次命中"))
+        val only = urls.single()
+        assertTrue(only.startsWith(MetadataSearchProtocol.BAIDU_ENDPOINT))
+        assertFalse(only.contains("itunes"))
+        assertTrue(result.query.contains("晴天"))
     }
 
-    @Test fun liveItunesCatalogResolvesTheDownloadedSongSinger() {
+    @Test fun clientFallsBackToBingWhenBaiduHasNoOrganicHit() {
+        val urls = ArrayList<String>()
+        val client = MetadataWebSearchClient(testFetcher = MetadataHttpFetcher { url, _ ->
+            urls += url
+            when {
+                url.startsWith(MetadataSearchProtocol.BAIDU_ENDPOINT) -> "<html>no results</html>"
+                url.startsWith(MetadataSearchProtocol.BING_ENDPOINT) -> bingHtml
+                else -> error("unexpected lookup endpoint: $url")
+            }
+        })
+        val result = client.search(webSource)
+        assertEquals("必应", result.provider)
+        assertEquals(1, result.hits.size)
+        assertEquals("晴天 - 百度百科", result.firstWebHit?.title)
+        assertEquals(2, urls.size)
+        assertTrue(urls[0].startsWith(MetadataSearchProtocol.BAIDU_ENDPOINT))
+        assertTrue(urls[1].startsWith(MetadataSearchProtocol.BING_ENDPOINT))
+        assertTrue(urls.none { it.contains("itunes") })
+    }
+
+    @Test fun clientWritesNoCatalogRequestAndDegradesWhenBothProvidersFail() {
+        val urls = ArrayList<String>()
+        val client = MetadataWebSearchClient(testFetcher = MetadataHttpFetcher { url, _ ->
+            urls += url
+            when {
+                url.startsWith(MetadataSearchProtocol.BAIDU_ENDPOINT) -> throw IllegalStateException("offline")
+                url.startsWith(MetadataSearchProtocol.BING_ENDPOINT) -> "<html>no results</html>"
+                else -> error("unexpected lookup endpoint: $url")
+            }
+        })
+        val result = client.search(webSource)
+        assertNull(result.firstWebHit)
+        assertFalse(result.hasWebHit)
+        assertEquals("", result.provider)
+        assertTrue(result.hits.isEmpty())
+        assertTrue(result.note.contains("未获得首次网页命中"))
+        assertTrue(urls.isNotEmpty())
+        assertTrue(urls.all {
+            it.startsWith(MetadataSearchProtocol.BAIDU_ENDPOINT) ||
+                it.startsWith(MetadataSearchProtocol.BING_ENDPOINT)
+        })
+        assertTrue(urls.none { it.contains("itunes") })
+    }
+
+    @Test fun livePublicWebSearchReturnsFirstBaiduOrBingHitOnly() {
         assumeTrue(System.getenv("LIVE_METADATA_SEARCH") == "true")
-        val source = MetadataSourceInfo(
-            fileName = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕 - 夜雨制作组.m4a",
-            title = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕 - 夜雨制作组",
-            artist = "夜雨制作组",
-            album = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕",
-            sourceTitle = "【中文字幕】大希王战斗曲《愛の残滓》《爱之残渣》日语、中文字幕",
-            sourceCreator = "夜雨制作组",
-            partTitle = "2-10.愛の残滓_new_file(2)_x264",
-            sourceDescription = "本视频中的魔女语与日语字幕文案来源于官方发售的CD《魔法少女ノ魔女裁判　コンプリートオリジナルサウンドトラック》。"
-        )
-        val result = MetadataWebSearchClient().search(source)
-        assertTrue("real catalog should recognize the song: ${result.note}", result.hasVerifiedHits)
-        assertTrue(result.provider.contains("iTunes"))
-        assertTrue(result.note.contains("iTunes"))
-        val hit = result.hits.firstOrNull { it.title == "愛の残滓" && it.artist == "藍月なくる" }
-        assertTrue("catalog should include the verified title/artist tuple: ${result.hits}", hit != null)
-        assertTrue(hit!!.album.isNotBlank())
+        val result = MetadataWebSearchClient().search(webSource)
+        assertTrue("live search should return a first real result: ${result.note}", result.hasWebHit)
+        assertTrue(result.provider == "百度" || result.provider == "必应")
+        assertEquals(1, result.hits.size)
+        val hit = result.firstWebHit!!
+        assertTrue((hit.title + hit.snippet).isNotBlank())
     }
 }

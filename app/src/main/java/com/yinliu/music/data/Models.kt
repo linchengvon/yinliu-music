@@ -137,17 +137,25 @@ data class TagCandidateEntity(
     val proposedTitle: String = "",
     val proposedArtist: String = "",
     val proposedAlbum: String = "",
+    /** Legacy Room column retained for upgrade compatibility; new rows always store 0.0. */
     val confidence: Double = 0.0,
     val evidence: String = "",
     val sourceNote: String = "",
+    /** Legacy-named column: true means no first web hit backed this proposal. */
     val inferenceOnly: Boolean = true,
-    val needsReview: Boolean = true,
+    /** Legacy Room column retained for upgrade compatibility; new rows always store false. */
+    val needsReview: Boolean = false,
     val status: String = STATUS_PENDING,
     val errorMessage: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 ) {
-    val autoEligible: Boolean get() = !inferenceOnly && !needsReview && confidence >= 0.85 && evidence.isNotBlank()
+    /** True when this proposal was extracted from the app's first direct web lookup. */
+    val fromWebLookup: Boolean get() = !inferenceOnly
+    /** Real first web hit with complete song/artist and recorded basis; no self-reported score. */
+    val autoEligible: Boolean
+        get() = status == STATUS_PENDING && fromWebLookup && proposedTitle.isNotBlank() &&
+            proposedArtist.isNotBlank() && evidence.isNotBlank()
 
     companion object {
         const val ORIGIN_LOCAL = "LOCAL"

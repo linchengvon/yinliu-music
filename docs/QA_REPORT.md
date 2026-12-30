@@ -1,8 +1,26 @@
 # 心乐 XINLE 公开版 · 验收报告
 
-## 1.7.0 验收（2026-12-29）
+## 1.8.0 验收（2026-12-30）
 
-当前公开版本为 `1.7.0-public`（`versionName 1.7.0`、`versionCode 13`，`applicationId com.yinliu.music.public`）。这是版本／文档同步与共享隐私说明更新；公开版没有增加下载、保存 B 站 Cookie、歌手判断或下载后自动识别入口。
+当前公开版本为 `1.8.0-public`（`versionName 1.8.0-public`、`versionCode 14`，`applicationId com.yinliu.music.public`）。本版保留离线优先的本地曲库和 AI 报告，并新增本地音乐管理删除、首页 AI 入口、全局顶部自动淡出错误提示，以及只取首条网页结果的标签整理。
+
+| 项目 | 1.8.0 实测 |
+| --- | --- |
+| 公开签名 APK | `xinle-public-1.8.0.apk`，**15,509,057 字节**，SHA-256 `8d696243733553c1b338fc6160c7911db38d10a46318f8fbf60350fc0ab0ecab` |
+| 校验清单 | `SHA256SUMS-xinle-public-v1.8.0.txt`，89 字节，SHA-256 `6854814cf0f7b8a8494fddce867a00644e47d0a81ec5848c5793b3f6d484fd1f` |
+| 应用标识 | `com.yinliu.music.public` / `1.8.0-public`，`versionCode 14`，`minSdk 26`，`targetSdk 35`，应用显示名“心乐” |
+| 签名与对齐 | APK Signature Scheme v2 验证通过，`zipalign -P 16 -c -v 4` 成功；证书与 1.7.0 相同，仓库不含私钥或口令 |
+| 自动化 | `testPublicReleaseUnitTest` **94 项**：93 通过、1 项需 `LIVE_METADATA_SEARCH=true` 的真实联网门禁 skipped、0 failure、0 error；`lintPublicRelease` 成功，0 Error、14 Warning、3 Information |
+| 权限与隔离 | 合并清单及最终签名包恰为 8 项权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`READ_MEDIA_AUDIO`、`READ_EXTERNAL_STORAGE`（仅 `maxSdkVersion=32`）、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK` 与签名级 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`；无广泛存储写入权限。最终公开签名 APK 的清单、资源表和 DEX 隔离检查通过；完整版下载扩展、Cookie 与私有文档不进入公开树或公开 APK |
+
+- **本地音乐删除**：用户进入曲库“管理”后多选并确认，可全选当前列表，没有后台自动删除。Android 11+ 的共享媒体经系统删除确认；SAF 在授权边界逐项处理；应用专属文件校验路径边界。Android 10 及以下的非本应用共享媒体若被系统拒绝，会保留记录并报告失败。音频文件删除后同步清理曲库、歌单与队列状态，正在播放被删歌曲时停止；听歌历史保留，失败项逐项报告，不宣称存在回收站或绕过系统删除确认。
+- **网页查找取消公开目录与置信度**：标签联网检索默认关闭；开启后客户端直接请求百度公开搜索，失败或无自然结果时才回退必应。首次成功只取第一条纯文本自然结果，没有 iTunes 等公开音乐目录、多候选、置信度或自评分 gate；模型返回的 `confidence`、`needsReview` 等自评字段忽略。已有标签和人工编辑最优先，普通整理默认只补缺失字段，显式允许覆盖才覆盖；缺关键字段或无网页资料转人工待确认。只有客户端实际取回命中才标网页来源；没有名称线索时才本地比对曲库，本地匹配不当网页证据。
+- **界面**：AI 入口位于首页；全局错误提示改为顶部自动淡出的非阻塞浮层，关闭或新操作可清掉旧提示；“设置”中不再放独立 AI 标签管家入口或完整版 Cookie 配置。提示词本地可编辑，成功报告独立保存，删除需确认。
+- **验证边界**：公开版普通测试不访问真实第三方 AI 端点，也不发真实联网搜索；gated 联网回归只在私有完整源显式开启，确认真实搜索返回单一首条结果。完整源另有下载扩展与 2 个 flavor 的测试／构建验证，结果只记在私有报告，不作为公开版测试。公开签名 APK 已静态验签、对齐、权限与隔离审计；本版界面入口与错误浮层在 Android 12 AVD 的完整版上进行冒烟，本地删除由协议／构建与源码路径复核，本轮未对所有文件提供者或厂商删除流程做端到端实测。公开版没有移植完整版下载界面。公开 CI 与 Release 资产以对应提交的 Actions／Release 回读为准。
+
+## 1.7.0 历史验收（2026-12-29 · 已归档）
+
+当时公开版本为 `1.7.0-public`（`versionName 1.7.0`、`versionCode 13`，`applicationId com.yinliu.music.public`）。这是版本／文档同步与共享隐私说明更新；公开版没有增加下载、保存 B 站 Cookie、歌手判断或下载后自动识别入口。
 
 | 项目 | 1.7.0 实测 |
 | --- | --- |
@@ -39,6 +57,8 @@
 ---
 
 ## 历史基线：1.6.1 验收
+
+> 以下为 1.6.1 当时原始验收记录，仅用于追溯。其中 iTunes 目录、置信度阈值、多候选核验及旧测试数量均已被 1.8.0 取代；当前行为以本页顶部 1.8.0 与仓库根目录现行文档为准。
 
 当时版本：`1.6.1-public`（基础 `versionName 1.6.1`，`versionCode 11`，`applicationId com.yinliu.music.public`）。记录日期：2026-12-29（Asia/Shanghai）。本报告适用于公开版 1.6.1；旧版本结论仅在对应历史记录中参考。
 

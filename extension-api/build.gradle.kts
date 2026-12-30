@@ -24,4 +24,8 @@ dependencies {
     api(composeBom)
     api("androidx.compose.runtime:runtime")
     api("androidx.compose.foundation:foundation")
+    api("androidx.compose.animation:animation")
+    api("androidx.compose.material3:material3")
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    testImplementation("junit:junit:4.13.2")
 }

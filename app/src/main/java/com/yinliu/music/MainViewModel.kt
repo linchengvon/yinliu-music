@@ -168,6 +168,8 @@ class MainViewModel @Inject constructor(
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+    private val _deletingSongs = MutableStateFlow(false)
+    val deletingSongs: StateFlow<Boolean> = _deletingSongs.asStateFlow()
     private val _editingTags = MutableStateFlow(false)
     val editingTags: StateFlow<Boolean> = _editingTags.asStateFlow()
     private val uiPrefs = app.getSharedPreferences("yinliu_appearance", android.content.Context.MODE_PRIVATE)
@@ -215,6 +217,7 @@ class MainViewModel @Inject constructor(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var pendingTagEdit: PendingTagEdit? = null
     private var pendingMetadataWrite: PendingMetadataWrite? = null
+    private var pendingLibraryDelete: List<String>? = null
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refreshPlayer(player)
@@ -474,6 +477,11 @@ class MainViewModel @Inject constructor(
 
     fun clearAiOutput() {
         _aiSummary.value = null
+        _aiError.value = null
+    }
+
+    /** A transient error popup finished fading; clear only the error, never the report/summary. */
+    fun clearAiError() {
         _aiError.value = null
     }
 
@@ -870,6 +878,74 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    // ---------- 本地音乐管理 ----------
+
+    /**
+     * 用户已在本应用确认永久删除。若含 MediaStore 文件，先交给系统删除授权；
+     * 用户取消授权时任何文件、曲库行和歌单项都不改变。
+     */
+    fun deleteLocalSongs(uris: List<String>) {
+        if (_deletingSongs.value) return
+        val wanted = uris.distinct()
+        if (wanted.isEmpty()) { message("请先选择要删除的本地音乐"); return }
+        viewModelScope.launch {
+            val sender = withContext(Dispatchers.IO) {
+                runCatching { repository.requestDeletePermissions(wanted) }
+            }.getOrElse {
+                message("无法发起删除：${it.message ?: "系统服务不可用"}")
+                return@launch
+            }
+            if (sender != null) {
+                pendingLibraryDelete = wanted
+                if (!_events.tryEmit(UiEvent.LaunchWritePermission(sender))) {
+                    pendingLibraryDelete = null
+                    message("无法打开系统删除确认，音乐文件保持不变")
+                }
+            } else {
+                commitLocalDelete(wanted)
+            }
+        }
+    }
+
+    private fun commitLocalDelete(uris: List<String>) {
+        if (_deletingSongs.value) return
+        viewModelScope.launch {
+            _deletingSongs.value = true
+            val result = withContext(Dispatchers.IO) { runCatching { repository.deleteSongs(uris) } }
+            _deletingSongs.value = false
+            result.onFailure {
+                message("删除失败：${it.message ?: "本机存储暂时不可用"}")
+                return@launch
+            }
+            val outcome = result.getOrThrow()
+            var stopped = false
+            val c = controller
+            val activeId = repository.activePlaylistId.value
+            val currentId = c?.currentMediaItem?.mediaId?.toLongOrNull()
+            if (c != null && outcome.removedQueueItemIds.isNotEmpty()) {
+                if (currentId != null && currentId in outcome.removedQueueItemIds) {
+                    c.stop()
+                    c.clearMediaItems()
+                    refreshPlayer(c)
+                    stopped = true
+                } else if (activeId != null && currentId != null) {
+                    // 删除的是队列里的其他歌：同步时间线，去掉已不存在的媒体项，保留当前播放位置。
+                    sendSync(c, activeId, anchorId = currentId, autoPlay = null)
+                }
+            }
+            val stoppedNote = if (stopped) "；当前播放已停止" else ""
+            val detail = outcome.failures.take(2).joinToString("；") { "${it.title}：${it.reason}" }
+            when {
+                outcome.deletedUris.isNotEmpty() && outcome.failures.isNotEmpty() ->
+                    message("已删除 ${outcome.deletedUris.size} 首本地音乐$stoppedNote；${outcome.failures.size} 首未删除（$detail）")
+                outcome.deletedUris.isNotEmpty() ->
+                    message("已删除 ${outcome.deletedUris.size} 首本地音乐及其歌单、队列引用$stoppedNote；播放历史保留")
+                outcome.failures.isNotEmpty() -> message("未删除任何音乐（$detail）")
+                else -> message("选中的音乐已不在曲库")
+            }
+        }
+    }
+
     // ---------- MP3 标签编辑 ----------
     fun requestTagEdit(uri: String, title: String, artist: String, album: String) {
         if (_editingTags.value) return
@@ -885,6 +961,16 @@ class MainViewModel @Inject constructor(
     }
 
     fun onWritePermissionResult(granted: Boolean) {
+        val deleteUris = pendingLibraryDelete
+        if (deleteUris != null) {
+            pendingLibraryDelete = null
+            if (!granted) {
+                message("未确认系统删除授权，音乐文件、曲库与歌单保持不变")
+                return
+            }
+            commitLocalDelete(deleteUris)
+            return
+        }
         val metadataAction = pendingMetadataWrite
         if (metadataAction != null) {
             pendingMetadataWrite = null
@@ -931,11 +1017,14 @@ class MainViewModel @Inject constructor(
     fun setAiSearchEnabled(enabled: Boolean) {
         searchPrefs.edit().putBoolean("enabled", enabled).commit()
         _aiSearchEnabled.value = enabled
-        message(if (enabled) "已启用元数据联网搜索：先从标题或分P提取歌名查询 iTunes 音乐目录，目录无命中再查百度/必应网页；结果交给 AI 核对，只有连标题线索都没有时才比对本地曲库" else "已关闭联网搜索：AI 缺失信息仅作推断并标记待确认，不自动写入")
+        message(if (enabled) "已启用元数据联网搜索：按标题或分P提取歌名，优先百度，无结果再查必应；只取首次命中的第一条网页结果，不查询公开音乐目录" else "已关闭联网搜索：仅依据现有资料和模型判断，不访问搜索引擎，也不会自动写入")
     }
 
     fun selectMetadataSong(uri: String?) { _metadataSelectedUri.value = uri }
     fun clearMetadataFeedback() { _metadataUi.update { it.copy(error = null, message = null) } }
+
+    /** Called after the error popup fades out, so an unrelated success hint stays visible. */
+    fun clearMetadataError() { _metadataUi.update { it.copy(error = null) } }
     fun cancelMetadataCheck() {
         metadataJob?.cancel()
         _metadataUi.update { it.copy(running = false, currentTitle = "", message = "已取消；尚未请求的歌曲未发送，已保存的提案与备份不受影响") }
@@ -1026,7 +1115,7 @@ class MainViewModel @Inject constructor(
         val system = MetadataProtocol.buildSystemPrompt(allowOverwrite, searchRequested)
         var failed = 0
         var proposals = 0
-        var verifiedSearchCount = 0
+        var webHitCount = 0
         var libraryCount = 0
         var lastError: String? = null
         var completed = 0
@@ -1039,7 +1128,7 @@ class MainViewModel @Inject constructor(
                 val search: MetadataSearchResult? = if (searchRequested) {
                     _metadataUi.update {
                         it.copy(message = if (MetadataSearchProtocol.usesWebSearch(item.source))
-                            "正在查询 iTunes 音乐目录：${item.source.fileName.take(40)}"
+                            "正在查询首次公开网页结果：${item.source.fileName.take(40)}"
                         else "没有可搜索的标题线索，正在比对本地曲库：${item.source.fileName.take(40)}")
                     }
                     withContext(Dispatchers.IO) {
@@ -1072,12 +1161,12 @@ class MainViewModel @Inject constructor(
                             withContext(Dispatchers.IO) { metadataRepository.recordFailed(item.source, item.uri, item.origin, clean) }
                             _metadataUi.update { state -> state.copy(completed = completed) }
                         } else {
-                            if (!proposal.inferenceOnly) verifiedSearchCount++
+                            if (proposal.fromWebLookup) webHitCount++
                             withContext(Dispatchers.IO) {
                                 metadataRepository.saveProposal(item.source, item.uri, item.origin, item.scanTreeUri, proposal)
                             }
                             proposals++
-                            // 本地歌曲始终停在待确认：批量不会因为模型自报高置信度就直接改文件。
+                            // 本地歌曲始终停在待确认：模型自评不影响写入，批量仅作用于取得首条网页结果的候选。
                             _metadataUi.update { it.copy(completed = completed) }
                         }
                     }
@@ -1088,7 +1177,7 @@ class MainViewModel @Inject constructor(
                 it.copy(
                     running = false, currentTitle = "", error = lastError,
                     message = if (failed > 0) "检查完成：$proposals 条提案待确认，$failed 首请求或解析失败，原标签保持不变"
-                    else if (searchRequested) "检查完成：$proposals 条待确认（$verifiedSearchCount 条已与真实目录/网页结果核对，$libraryCount 首无标题线索改查本地曲库，其余按推断处理），未自动改写任何标签"
+                    else if (searchRequested) "检查完成：$proposals 条待确认（$webHitCount 条取得首次网页命中，$libraryCount 首无标题线索改查本地曲库，其余按模型推断处理），未自动改写任何标签"
                     else "检查完成：已为 $proposals 首生成待确认提案，未自动改写任何标签"
                 )
             }
@@ -1146,14 +1235,14 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun batchConfirmHighConfidence() {
+    fun batchConfirmWebCandidates() {
         if (_metadataUi.value.running) return
         viewModelScope.launch {
             val pending = metadataCandidates.value.filter {
                 it.status == TagCandidateEntity.STATUS_PENDING && it.autoEligible
             }
             if (pending.isEmpty()) {
-                _metadataUi.update { it.copy(error = "没有同时满足：取得真实联网候选、置信度 ≥85%、有非空证据的待确认项；低置信或推断项必须逐条确认") }
+                _metadataUi.update { it.copy(error = "没有同时满足：取得首次网页命中、识别出歌名与歌手且有判断依据的待确认项；无网页命中项必须逐条确认") }
                 return@launch
             }
             val operationId = java.util.UUID.randomUUID().toString()
@@ -1169,7 +1258,7 @@ class MainViewModel @Inject constructor(
             it.id in ids && it.status == TagCandidateEntity.STATUS_PENDING && it.autoEligible
         }
         if (pending.isEmpty()) return
-        _metadataUi.update { it.copy(running = true, total = pending.size, completed = 0, error = null, currentTitle = "正在写入高置信项") }
+        _metadataUi.update { it.copy(running = true, total = pending.size, completed = 0, error = null, currentTitle = "正在写入已取得首次网页命中的候选") }
         var applied = 0
         var failed = 0
         var lastError: String? = null
@@ -1185,7 +1274,7 @@ class MainViewModel @Inject constructor(
         rescanMetadataOrigins(pending.map { it.origin to it.scanTreeUri })
         _metadataUi.update {
             it.copy(running = false, currentTitle = "", error = lastError,
-                message = "高置信项已写入 $applied 首，失败 $failed 首；同一批可一次撤回；未确认的字段保持不变")
+                message = "已写入 $applied 首，失败 $failed 首；同一批可一次撤回；未确认的字段保持不变")
         }
     }
 

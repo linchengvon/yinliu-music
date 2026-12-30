@@ -204,7 +204,7 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
                 val openPlaylist: (Long) -> Unit = { selectedPlaylistId = it }
                 val importFolder: () -> Unit = { folderLauncher.launch(null) }
                 if (showSettings) {
-                    SettingsScreen(vm, onBack = { showSettings = false }, onOpenStats = { showSettings = false; showStats = true }, onOpenMetadata = { showSettings = false; showMetadata = true })
+                    SettingsScreen(vm, onBack = { showSettings = false }, onOpenStats = { showSettings = false; showStats = true })
                 } else if (showMetadata) {
                     MetadataScreen(vm, songs, onBack = { showMetadata = false })
                 } else if (showStats) {
@@ -212,7 +212,7 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
                 } else if (selectedPlaylistId != null) {
                     PlaylistDetailScreen(vm, selectedPlaylistId!!, onBack = { selectedPlaylistId = null }, onOpenPlayer = { showPlayer = true })
                 } else when (selectedTab) {
-                    0 -> HomeScreen(vm, songs, playlists, currentRow, player, vm.extensions, onScan = requestScan, onImport = importFolder, onOpenPlayer = { showPlayer = true }, onOpenPlaylists = { selectedTab = 1 }, onOpenPlaylist = openPlaylist, onCreatePlaylist = { showCreate = true }, onOpenSettings = { showSettings = true }, onOpenStats = { showStats = true })
+                    0 -> HomeScreen(vm, songs, playlists, currentRow, player, vm.extensions, onScan = requestScan, onImport = importFolder, onOpenPlayer = { showPlayer = true }, onOpenPlaylists = { selectedTab = 1 }, onOpenPlaylist = openPlaylist, onCreatePlaylist = { showCreate = true }, onOpenMetadata = { showMetadata = true }, onOpenSettings = { showSettings = true }, onOpenStats = { showStats = true })
                     1 -> PlaylistsScreen(playlists, activePlaylistId, player.currentItemId, onCreate = { showCreate = true }, onOpen = openPlaylist)
                     2 -> LibraryScreen(vm, onScan = requestScan, onImport = importFolder, onAddToPlaylist = { addTargetUri = it.uri }, onEditTags = { editTargetUri = it.uri })
                     3 -> HistoryScreen(vm, onClear = { showClearHistory = true })
@@ -230,6 +230,8 @@ fun MusicApp(vm: MainViewModel = hiltViewModel()) {
         } else if (showPlayer && currentRow == null) {
             LaunchedEffect(Unit) { showPlayer = false }
         }
+        MusicErrorHost(vm)
+        vm.extensions.forEach { extension -> extension.AppOverlay() }
     }
     }
 
