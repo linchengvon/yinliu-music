@@ -1,26 +1,40 @@
 # 心乐 XINLE 公开版 · 验收报告
 
-## 1.8.1 验收（2026-12-30）
+## 1.8.2 验收（2026-12-30）
 
-当前公开版本为 `1.8.1-public`（`versionName 1.8.1-public`、`versionCode 15`，`applicationId com.yinliu.music.public`）。这是版本与元数据请求用户代理的同步版本，保留 1.8.0 的公开功能、权限及数据流；完整版的下载状态复位、保存路径展示与目录选择不在公开版。
+当前公开版本为 `1.8.2-public`（`versionName 1.8.2-public`、`versionCode 16`，`applicationId com.yinliu.music.public`）。本版加入共享的本地媒体读取兼容：部分 `.mp3` 实际为 ID3v2 标签后接 MP4/M4A 容器，播放读取时识别标签并平移读取区间，磁盘文件保持原样；同时同步版本号与联网元数据请求用户代理。保留 1.8.0 的公开功能、权限及数据流，公开版不包含在线音频下载、Cookie、目录选择或私有下载后元数据流程。
 
-| 项目 | 1.8.1 实测 |
+| 项目 | 1.8.2 实测 |
+| --- | --- |
+| 公开签名 APK | `xinle-public-1.8.2.apk`，**15,509,053 字节**，SHA-256 `3ceb4711970999e3efe08599fa8b81369c70f7b41ce428895824b9a332ef68ee` |
+| 校验清单 | `SHA256SUMS-xinle-public-v1.8.2.txt`，89 字节，SHA-256 `959a117e499f7f9100f3d2257bc72a5ec7c1622b31ff4976b3c6eac2af16b49d` |
+| 应用标识 | `com.yinliu.music.public` / `1.8.2-public`，`versionCode 16`，`minSdk 26`，`targetSdk 35`，应用显示名“心乐” |
+| 签名与对齐 | APK Signature Scheme v2 验证通过，`zipalign -P 16 -c -v 4` 成功；沿用同一发布证书，仓库不含私钥或口令 |
+| 自动化 | `testPublicReleaseUnitTest` **104 项**：103 通过、1 项需 `LIVE_METADATA_SEARCH=true` 的真实联网门禁 skipped、0 failure、0 error；`lintPublicRelease` 成功，0 Error、14 Warning、3 Information；公开 Debug 测试与构建通过 |
+| 权限与隔离 | 合并清单及签名包恰为 8 项权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`READ_MEDIA_AUDIO`、`READ_EXTERNAL_STORAGE`（仅 `maxSdkVersion=32`）、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK` 与签名级 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`；无广泛存储写入权限。公开仓库从私有完整开发源脱敏导出并独立构建，最终包的清单、资源表和 DEX 隔离门禁见下述发布回读 |
+
+- **播放兼容**：`Id3Mp4CompatibilityTest` 11 项测试覆盖最多 4 个 ID3v2 标签、v2.4 footer、后续 `ftyp` 识别、截断/伪头回退及区间起点平移（已知/未知长度的保持，包括请求长度小于标签偏移）。只在读取时工作，不改写、不复制、不联网、不新增存储或媒体权限；普通 MP3、普通 MP4 保持原读取路径。未以人工耳听或实体设备蓝牙／投屏输出复核所有音频。
+- **版本同步**：`versionCode 16` / `1.8.2`，联网元数据请求 UA 为 `XinleMusic/1.8.2 (Android web metadata lookup)`；没有新增依赖、权限、端点、后台任务或数据收集。
+- **设备与独立性**：公开签名包在 Android 12 AVD 安装成功，`aapt2`／`dumpsys` 回读包名、版本名和版本码一致，主 Activity 启动且首页正常、日志无崩溃；公开源码在独立克隆中使用公开 CI 同款单测、Lint、Debug 与未签名 Release 任务验证。未执行真实第三方 AI 请求；真实联网元数据回归仍由显式测试门禁控制，不计入上述通过数。播放兼容的 JVM 回归与该公开包基础启动分开记录，不将私有下载功能的实机验收写作公开包播放验收。
+- **保留基线边界**：本地删除、首条网页查找、无置信度整理、人工优先、权限与隐私规则沿用 1.8.0，详见下方历史验收。下载状态复位、路径提示、SAF 起始目录与最近文件定位属于私有开发源中的完整版功能，不进入本公开仓库。
+- **发布回读**：正式公开构建、签名、Release 与远端资产的核对由维护者发布后记录；本仓库的源码、版本号与制品以上述本地实测为准，不将完整版测试数当作公开版结果。
+
+## 1.8.1 历史验收（2026-12-30 · 已归档）
+
+当时公开版本为 `1.8.1-public`（`versionName 1.8.1-public`、`versionCode 15`，`applicationId com.yinliu.music.public`）。该历史版本同步版本与元数据请求用户代理，以下仅作追溯；当前发行物以本页顶部 1.8.2 为准。
+
+| 项目 | 1.8.1 当时实测 |
 | --- | --- |
 | 公开签名 APK | `xinle-public-1.8.1.apk`，**15,509,053 字节**，SHA-256 `8dd0c420dc9a144c59cfbe4d0d4dab474a1b8acba6d82f68eb3378140fe64a94` |
 | 校验清单 | `SHA256SUMS-xinle-public-v1.8.1.txt`，89 字节，SHA-256 `231ecd0f46134e584ef9cf0fd2b08e8f0aeef98f362b5c0bf60f7ad978f0a5d8` |
 | 应用标识 | `com.yinliu.music.public` / `1.8.1-public`，`versionCode 15`，`minSdk 26`，`targetSdk 35`，应用显示名“心乐” |
 | 签名与对齐 | APK Signature Scheme v2 验证通过，`zipalign -P 16 -c -v 4` 成功；证书与 1.7.0、1.8.0 相同，仓库不含私钥或口令 |
 | 自动化 | `testPublicReleaseUnitTest` **94 项**：93 通过、1 项需 `LIVE_METADATA_SEARCH=true` 的真实联网门禁 skipped、0 failure、0 error；`lintPublicRelease` 成功，0 Error、14 Warning、3 Information |
-| 权限与隔离 | 合并清单及签名包恰为 8 项权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`READ_MEDIA_AUDIO`、`READ_EXTERNAL_STORAGE`（仅 `maxSdkVersion=32`）、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK` 与签名级 `com.yinliu.music.public.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`；无广泛存储写入权限。公开仓库从私有完整开发源脱敏导出并独立构建，最终包的清单、资源表和 DEX 隔离门禁见下述发布回读 |
-
-- **版本同步**：`versionCode 15` / `1.8.1`，联网元数据请求 UA 同步为 `XinleMusic/1.8.1 (Android web metadata lookup)`；没有新增依赖、权限、端点或后台任务。
-- **设备与独立性**：公开签名包在 Android 12 AVD 安装成功，`aapt2`／`dumpsys` 回读包名、版本名和版本码一致，主 Activity 启动无崩溃；公开源码在独立克隆中使用公开 CI 同款单测、Lint、Debug 与未签名 Release 任务验证。未执行真实第三方 AI 请求；真实联网元数据回归仍由显式测试门禁控制，不计入上述通过数。
-- **保留基线边界**：本地删除、首条网页查找、无置信度整理、人工优先、权限与隐私规则沿用 1.8.0，详见下方历史验收。完整版下载成功后的界面复位、路径提示、SAF 起始目录与最近文件定位仅进入完整版，其验收证据保存在私有开发源。
-- **发布回读**：独立公开 CI、合并提交、Release 与远端资产摘要由维护者发布后记录在私有发布档案；公开仓库的源码、版本号与制品以上述本地实测为准，未将完整版测试数当作公开版结果。
+| 权限与隔离 | 合并清单及签名包恰为 8 项权限；无广泛存储写入权限；1.8.1 历史制品已由当前版本取代 |
 
 ## 1.8.0 历史验收（2026-12-30 · 已归档）
 
-当前公开版本的基线为 `1.8.0-public`（`versionName 1.8.0-public`、`versionCode 14`，`applicationId com.yinliu.music.public`）。该版保留离线优先的本地曲库和 AI 报告，并新增本地音乐管理删除、首页 AI 入口、全局顶部自动淡出错误提示，以及只取首条网页结果的标签整理。以下为当时版本的已归档验收。
+当时版本为 `1.8.0-public`（`versionName 1.8.0-public`、`versionCode 14`，`applicationId com.yinliu.music.public`）。该版保留离线优先的本地曲库和 AI 报告，并新增本地音乐管理删除、首页 AI 入口、全局顶部自动淡出错误提示，以及只取首条网页结果的标签整理。以下为当时版本的已归档验收，当前发行物以本页顶部 1.8.2 为准。
 
 | 项目 | 1.8.0 当时实测 |
 | --- | --- |
@@ -54,7 +68,7 @@
 
 ## 1.6.2 历史验收（2026-12-29 · 已归档）
 
-当前版本：`1.6.2-public`（基础 `versionName 1.6.2`，`versionCode 12`，`applicationId com.yinliu.music.public`）。本报告记录公开版共享的元数据检索修复与最终公开包验收；以下旧版内容仅作历史保留。
+本节为 `1.6.2-public`（基础 `versionName 1.6.2`，`versionCode 12`，`applicationId com.yinliu.music.public`）的当时历史记录：公开版共享的元数据检索修复与最终公开包验收；以下旧版内容仅作历史保留，当前发行物以本页顶部 1.8.2 为准。
 
 | 项目 | 1.6.2 实测结果 |
 | --- | --- |
@@ -75,7 +89,7 @@
 
 ## 历史基线：1.6.1 验收
 
-> 以下为 1.6.1 当时原始验收记录，仅用于追溯。其中 iTunes 目录、置信度阈值、多候选核验及旧测试数量均已被 1.8.0 取代；当前行为以本页顶部 1.8.0 与仓库根目录现行文档为准。
+> 以下为 1.6.1 当时原始验收记录，仅用于追溯。其中 iTunes 目录、置信度阈值、多候选核验及旧测试数量均已被 1.8.0 取代；当前行为以本页顶部 1.8.2 与仓库根目录现行文档为准。
 
 当时版本：`1.6.1-public`（基础 `versionName 1.6.1`，`versionCode 11`，`applicationId com.yinliu.music.public`）。记录日期：2026-12-29（Asia/Shanghai）。本报告适用于公开版 1.6.1；旧版本结论仅在对应历史记录中参考。
 
