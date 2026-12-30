@@ -118,8 +118,8 @@ class MetadataRepository @Inject constructor(
             sourceDescription = MetadataProtocol.cleanForStorage(source.sourceDescription, descriptionLimit),
             sourcePart = source.partTitle, scanTreeUri = scanTreeUri,
             proposedTitle = proposal.title, proposedArtist = proposal.artist, proposedAlbum = proposal.album,
-            confidence = proposal.confidence, evidence = proposal.evidence, sourceNote = proposal.sourceNote,
-            inferenceOnly = proposal.inferenceOnly, needsReview = proposal.needsReview,
+            confidence = 0.0, evidence = proposal.evidence, sourceNote = proposal.sourceNote,
+            inferenceOnly = !proposal.fromWebLookup, needsReview = false,
             status = TagCandidateEntity.STATUS_PENDING, errorMessage = "", createdAt = now, updatedAt = now
         )
         return if (existing != null) {
@@ -162,7 +162,7 @@ class MetadataRepository @Inject constructor(
                 return@withContext MetadataApplyResult(false, approvedDecision.reason.ifBlank { "该提案未通过写入策略" }, candidateId)
             }
         }
-        val proposal = MetadataProposal(c.proposedTitle, c.proposedArtist, c.proposedAlbum, c.confidence, c.evidence, c.sourceNote, c.inferenceOnly, c.needsReview)
+        val proposal = MetadataProposal(c.proposedTitle, c.proposedArtist, c.proposedAlbum, c.evidence, c.sourceNote, c.fromWebLookup)
         val isLocal = c.origin == TagCandidateEntity.ORIGIN_LOCAL
         val current = if (isLocal) songDao.get(c.songUri) else null
         val baseTitle = current?.title ?: c.originalTitle

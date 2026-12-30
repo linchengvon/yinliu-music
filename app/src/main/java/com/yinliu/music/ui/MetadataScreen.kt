@@ -73,7 +73,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * AI 只做标签助手：请求由用户发起，结果只进待确认区；低置信/推断/需核对项不会进入批量写入。
+ * AI 只做标签助手：请求由用户发起，结果只进待确认区。取得真实首条网页命中且字段完整的候选
+ * 可批量写入；无网页命中或字段不全的候选只供逐条人工确认。不展示或计算模型置信度。
  * 页面不显示 API Key，也不展示模型原始响应或任何搜索凭证。
  */
 @Composable
@@ -91,7 +92,7 @@ fun MetadataScreen(vm: MainViewModel, songs: List<SongEntity>, onBack: () -> Uni
     val pending = candidates.filter { it.status == TagCandidateEntity.STATUS_PENDING }
     val failed = candidates.filter { it.status == TagCandidateEntity.STATUS_FAILED }
     val applied = candidates.filter { it.status == TagCandidateEntity.STATUS_APPLIED }
-    val autoPending = pending.filter { it.autoEligible }
+    val webPending = pending.filter { it.autoEligible }
     var overwrite by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
@@ -125,9 +126,9 @@ fun MetadataScreen(vm: MainViewModel, songs: List<SongEntity>, onBack: () -> Uni
                         }
                         Spacer(Modifier.height(11.dp))
                         GuardLine(Icons.Rounded.Wifi, "默认不联网。只有你配置并点击“开始检查”或下载时，才会向你的 AI 接口发送歌名/文件名等候选元数据，不传音频文件。")
-                        GuardLine(Icons.Rounded.Search, "联网搜索${if (searchEnabled) "已开启" else "已关闭"}：${if (searchEnabled) "有歌名或分P线索时，应用先从标题提取干净歌名查询 iTunes 公开音乐目录（JP/US）；目录无命中再查百度、必应网页，把真实结果的标题与摘要交给 AI 核对；只有连标题线索都没有时才比对本地曲库，本地候选不是网页证据，必须人工确认。" else "不访问搜索引擎；AI 只能凭现有信息推断，全部标为“推断”，不会自动写入。"}")
-                        GuardLine(Icons.Rounded.FactCheck, "模型的自报置信度只是线索。本地歌曲不会自动改；只有 AI 标签的标题和歌手都出现在应用真实取得的网页结果中、模型≥85%、证据非空且无人工复核标记时，才允许批量确认；仅出现在本地曲库的候选永远按推断处理。仍建议逐条核对。")
-                        GuardLine(Icons.Rounded.Restore, "确认前保留原字段备份；同一批高置信写入可一次撤回。撤回只处理最近一批，不碰歌单、历史与统计数据。")
+                        GuardLine(Icons.Rounded.Search, "联网搜索${if (searchEnabled) "已开启" else "已关闭"}：${if (searchEnabled) "有歌名或分P线索时，应用按标题提取歌名，先查百度；无结果再查必应。只取首次成功搜索命中的第一条自然结果，不查询任何公开音乐目录。该结果直接作为资料，模型不作置信度评分。只有连标题线索都没有时才比对本地曲库，本地候选不是网页证据。" else "不访问搜索引擎；AI 只能凭现有信息判断，全部标为“推断”，不会自动写入。"}")
+                        GuardLine(Icons.Rounded.FactCheck, "完全取消置信度评分。应用信任首次网页命中的第一条结果；批量写入只面向有真实首条网页命中、识别出歌名和歌手且有判断依据的候选。无网页命中或信息不全的候选逐条人工确认，本地歌曲不会自动改。仍建议逐条核对。")
+                        GuardLine(Icons.Rounded.Restore, "确认前保留原字段备份；同一批写入可一次撤回。撤回只处理最近一批，不碰歌单、历史与统计数据。")
                     }
                 }
             }
@@ -146,8 +147,8 @@ fun MetadataScreen(vm: MainViewModel, songs: List<SongEntity>, onBack: () -> Uni
                         Spacer(Modifier.height(9.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("联网搜索（元数据核对）", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
-                                Text("开启后先提取干净歌名检索 iTunes 公开音乐目录（JP/US），目录无命中再查百度、必应网页。返回的目录候选中标题与歌手须一致，或网页摘要须真实出现标题和歌手，才保留高置信，否则降级为推断；仅当标题和文件名都没有线索时才查本地曲库。关闭时只做推断。", fontSize = 10.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
+                                Text("联网搜索（首次网页结果）", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+                                Text("开启后按标题或分P提取歌名，先查百度；失败或无结果再查必应。只取首次成功搜索的第一条自然结果，不查询公开音乐目录、不比较候选、不计算置信度。无网页命中时可依据现有资料判断；仅当标题和文件名都没有线索时才查本地曲库。关闭时不访问搜索引擎。", fontSize = 10.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
                             }
                             Switch(checked = searchEnabled, enabled = !ui.running, onCheckedChange = { vm.setAiSearchEnabled(it) })
                         }
@@ -169,18 +170,6 @@ fun MetadataScreen(vm: MainViewModel, songs: List<SongEntity>, onBack: () -> Uni
                             Spacer(Modifier.height(7.dp))
                             Text("正在处理：${ui.currentTitle.take(48)}", fontSize = 12.sp, color = colors.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("串行、限速每秒 1 首；取消后剩余歌曲不会再发送，已完成结果保留。", fontSize = 10.sp, lineHeight = 15.sp, color = colors.onPrimaryContainer.copy(alpha = 0.8f))
-                        }
-                    }
-                }
-            }
-            ui.error?.let { error ->
-                item {
-                    Surface(shape = RoundedCornerShape(18.dp), color = colors.errorContainer) {
-                        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.Top) {
-                            Icon(Icons.Rounded.Warning, null, tint = colors.onErrorContainer, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(error, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 18.sp, color = colors.onErrorContainer)
-                            IconButton(onClick = { vm.clearMetadataFeedback() }, modifier = Modifier.size(24.dp)) { Icon(Icons.Rounded.Close, "关闭提示", tint = colors.onErrorContainer) }
                         }
                     }
                 }
@@ -244,11 +233,11 @@ fun MetadataScreen(vm: MainViewModel, songs: List<SongEntity>, onBack: () -> Uni
                     Text("${pending.size} 条", fontSize = 12.sp, color = colors.onSurfaceVariant)
                     Spacer(Modifier.weight(1f))
                     FilledTonalButton(
-                        onClick = { vm.batchConfirmHighConfidence() },
-                        enabled = !ui.running && autoPending.isNotEmpty(),
+                        onClick = { vm.batchConfirmWebCandidates() },
+                        enabled = !ui.running && webPending.isNotEmpty(),
                         shape = RoundedCornerShape(13.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                    ) { Icon(Icons.Rounded.FactCheck, null, Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text("确认高置信项${if (autoPending.isNotEmpty()) " (${autoPending.size})" else ""}", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    ) { Icon(Icons.Rounded.FactCheck, null, Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text("确认首次网页项${if (webPending.isNotEmpty()) " (${webPending.size})" else ""}", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 }
             }
             if (pending.isEmpty()) {
@@ -330,14 +319,17 @@ private fun CandidateCard(item: TagCandidateEntity, overwrite: Boolean, busy: Bo
                     Text(source, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.onSecondaryContainer)
                 }
                 Spacer(Modifier.width(7.dp))
-                Text("置信度 ${(item.confidence * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (item.confidence >= 0.85) colors.primary else colors.tertiary)
+                Text(
+                    if (item.fromWebLookup) "首次网页命中" else "无网页命中",
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    color = if (item.fromWebLookup) colors.primary else colors.tertiary
+                )
                 Spacer(Modifier.weight(1f))
                 Text(
                     when {
-                        item.needsReview -> "需人工核对"
                         item.inferenceOnly -> "AI 推断"
-                        item.autoEligible -> "高置信 · 可确认"
-                        else -> "待确认"
+                        item.autoEligible -> "资料完整 · 可写入"
+                        else -> "待人工确认"
                     },
                     fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.onSurfaceVariant
                 )
@@ -359,10 +351,9 @@ private fun CandidateCard(item: TagCandidateEntity, overwrite: Boolean, busy: Bo
                 Spacer(Modifier.height(6.dp))
                 Text(
                     when {
-                        item.inferenceOnly && !item.needsReview && item.evidence.isBlank() -> "这是没有取得真实联网候选时的 AI 推断，不会自动写入或进入高置信批量；请逐条核对后确认。"
-                        item.inferenceOnly -> "本次未取得可核对的真实联网候选（未开启、无匹配或服务不可用），按推断处理，只能逐条确认。"
-                        item.needsReview -> "存在需人工核对的标记或缺少明确证据/来源，不能自动写入，也不会进入高置信批量。"
-                        else -> "未达到自动条件（示例：置信度低于 85% 或缺少证据）。"
+                        item.inferenceOnly && item.evidence.isBlank() -> "这是没有取得首次网页命中时的 AI 推断，且缺少判断依据；不会自动写入，请逐条核对后确认。"
+                        item.inferenceOnly -> "未取得首次网页命中（未开启、无结果或服务不可用），按模型推断处理，不进入批量写入。"
+                        else -> "取得了首次网页命中，但歌名、歌手或判断依据不完整；不会自动写入，请逐条核对后确认。"
                     },
                     fontSize = 11.sp, lineHeight = 17.sp, color = colors.tertiary
                 )

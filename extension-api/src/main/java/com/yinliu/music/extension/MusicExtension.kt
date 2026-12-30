@@ -18,4 +18,8 @@ interface MusicExtension {
     /** Optional private feature preferences. The public build has no extensions, so nothing renders. */
     @Composable
     fun SettingsSection() {}
+
+    /** Optional host-level overlay, rendered above every page for transient feedback. */
+    @Composable
+    fun AppOverlay() {}
 }

@@ -25,6 +25,9 @@ interface SongDao {
     @Query("DELETE FROM songs WHERE source = 'MediaStore'")
     suspend fun deleteScanned()
 
+    @Query("DELETE FROM songs WHERE uri IN (:uris)")
+    suspend fun deleteByUris(uris: List<String>)
+
     @Query("UPDATE songs SET title = :title, artist = :artist, album = :album WHERE uri = :uri")
     suspend fun updateTags(uri: String, title: String, artist: String, album: String)
 }
@@ -209,6 +212,9 @@ interface TagCandidateDao {
 
     @Query("DELETE FROM tag_candidates WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM tag_candidates WHERE songUri IN (:songUris)")
+    suspend fun deleteBySongUris(songUris: List<String>)
 }
 
 @Dao
@@ -227,4 +233,7 @@ interface TagBackupDao {
 
     @Query("UPDATE tag_edit_backups SET undone = 1, undoneAt = :now WHERE id = :id")
     suspend fun markUndone(id: Long, now: Long)
+
+    @Query("DELETE FROM tag_edit_backups WHERE songUri IN (:songUris)")
+    suspend fun deleteBySongUris(songUris: List<String>)
 }

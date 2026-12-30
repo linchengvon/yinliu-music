@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,6 +77,7 @@ fun HomeScreen(
     onOpenPlaylists: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onCreatePlaylist: () -> Unit,
+    onOpenMetadata: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenStats: () -> Unit = {}
 ) {
@@ -129,6 +131,22 @@ fun HomeScreen(
                 onScan = onScan,
                 onImport = onImport
             )
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = onOpenMetadata,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(17.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(22.dp))
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("AI 辨别音乐标签", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("联网查找歌名、歌手与专辑 · 先看结果再确认", fontSize = 11.sp, color = colors.onPrimary.copy(alpha = 0.86f), maxLines = 2)
+                }
+                Text("去辨别", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
             extensions.forEach { extension -> extension.HomeEntry() }
             Spacer(Modifier.height(15.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {

@@ -23,7 +23,6 @@ sealed interface DownloadedMetadataOutcome {
     data class ProcessingFailed(val message: String) : DownloadedMetadataOutcome
     data class PendingConfirmation(
         val candidateId: Long,
-        val confidence: Double,
         val inferenceOnly: Boolean,
         val title: String = "",
         val artist: String = "",
@@ -37,7 +36,6 @@ sealed interface DownloadedArtistPreview {
     data object Unavailable : DownloadedArtistPreview
     data class Ready(
         val artist: String,
-        val confidence: Double,
         val inferenceOnly: Boolean,
         val evidence: String = ""
     ) : DownloadedArtistPreview

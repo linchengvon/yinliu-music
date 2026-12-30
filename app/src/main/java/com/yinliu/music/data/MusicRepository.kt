@@ -2,8 +2,13 @@ package com.yinliu.music.data
 
 import android.content.ContentUris
 import android.content.Context
+import android.content.IntentSender
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.yinliu.music.domain.AudioFilterUpdate
@@ -26,11 +31,18 @@ import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 import java.io.IOException
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 data class EditOutcome(val tags: Mp3Tags, val mediaStoreSynced: Boolean)
+data class LibraryDeleteFailure(val title: String, val reason: String)
+data class LibraryDeleteOutcome(
+    val deletedUris: List<String>,
+    val failures: List<LibraryDeleteFailure>,
+    val removedQueueItemIds: Set<Long>
+)
 
 @Singleton
 class MusicRepository @Inject constructor(
@@ -43,6 +55,8 @@ class MusicRepository @Inject constructor(
     private val historyDao = db.historyDao()
     private val notesDao = db.notesDao()
     private val reportDao = db.reportDao()
+    private val candidateDao = db.tagCandidateDao()
+    private val backupDao = db.tagBackupDao()
     private val scanner = MediaScanner(context)
     private val prefs = context.getSharedPreferences("yinliu_player", Context.MODE_PRIVATE)
     private val _activePlaylistId = MutableStateFlow(prefs.getLong(KEY_ACTIVE_PLAYLIST, -1L).takeIf { it > 0 })
@@ -148,6 +162,104 @@ class MusicRepository @Inject constructor(
     }
 
     suspend fun getSong(uri: String): SongEntity? = songDao.get(uri)?.takeIf(_audioFilter.value::allows)
+
+    /**
+     * 仅删除用户在多选管理中确认的音频。先逐个删除真实文件，再在一个事务里移除曲库、
+     * 歌单出现项、元数据候选和撤回快照；播放历史与统计快照按用户可见的承诺保留。
+     * 单个文件失败不会连带删除它的数据库记录，也不会阻止其他已成功删除的条目清理。
+     */
+    suspend fun deleteSongs(uris: List<String>): LibraryDeleteOutcome = withContext(Dispatchers.IO) {
+        val wanted = uris.distinct()
+        val songs = wanted.mapNotNull { songDao.get(it) }
+        val deleted = ArrayList<String>()
+        val failures = ArrayList<LibraryDeleteFailure>()
+        for (song in songs) {
+            val error = runCatching { deleteAudioFile(song.uri) }
+                .getOrElse { it.message ?: "系统未允许删除" }
+            if (error == null) deleted += song.uri
+            else failures += LibraryDeleteFailure(song.title, error)
+        }
+        var removedItemIds: Set<Long> = emptySet()
+        if (deleted.isNotEmpty()) {
+            db.withTransaction {
+                val rows = queueDao.getAll().filter { it.songUri in deleted }
+                removedItemIds = rows.map { it.id }.toSet()
+                val playlistIds = rows.map { it.playlistId }.distinct()
+                deleted.chunked(SQLITE_BATCH).forEach { batch ->
+                    queueDao.deleteBySongUris(batch)
+                    candidateDao.deleteBySongUris(batch)
+                    backupDao.deleteBySongUris(batch)
+                }
+                playlistIds.forEach { playlistId ->
+                    rewrite(playlistId, normalized(playlistId))
+                }
+                deleted.chunked(SQLITE_BATCH).forEach { batch -> songDao.deleteByUris(batch) }
+            }
+        }
+        LibraryDeleteOutcome(deleted, failures, removedItemIds)
+    }
+
+    /**
+     * Android 11+ 删除 MediaStore 中其他应用拥有的音频前必须取得系统删除授权。
+     * 返回 null 表示所选条目不含 MediaStore URI，可交给 deleteSongs 直接处理。
+     */
+    fun requestDeletePermissions(uris: List<String>): IntentSender? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val mediaUris = uris.distinct().mapNotNull { raw ->
+            runCatching { Uri.parse(raw) }.getOrNull()?.takeIf { it.authority == MediaStore.AUTHORITY }
+        }
+        if (mediaUris.isEmpty()) return null
+        return MediaStore.createDeleteRequest(context.contentResolver, mediaUris).intentSender
+    }
+
+    /** 成功时返回 null；返回的短句直接进入删除结果提示，不包含本机绝对路径。 */
+    private fun deleteAudioFile(raw: String): String? {
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return "音频地址无效"
+        return when (uri.scheme?.lowercase()) {
+            "file" -> deleteAppOwnedFile(uri)
+            "content" -> deleteContent(uri)
+            else -> "不支持的音频来源，未删除"
+        }
+    }
+
+    private fun deleteAppOwnedFile(uri: Uri): String? {
+        val root = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.canonicalFile
+            ?: return "应用专属音乐目录不可用"
+        val target = uri.path?.let { runCatching { File(it).canonicalFile }.getOrNull() }
+            ?: return "音频文件路径无效"
+        var parent = target.parentFile
+        var inside = false
+        while (parent != null) {
+            if (parent == root) { inside = true; break }
+            parent = parent.parentFile
+        }
+        if (!inside) return "只允许删除应用专属音乐目录内的文件"
+        if (!target.exists()) return null
+        if (!target.isFile) return "目标不是可删除的音频文件"
+        return if (target.delete()) null else "系统未能删除文件"
+    }
+
+    private fun deleteContent(uri: Uri): String? {
+        if (uri.authority == MediaStore.AUTHORITY) {
+            val rows = runCatching { context.contentResolver.delete(uri, null, null) }
+                .getOrElse { return it.message ?: "系统媒体库未允许删除" }
+            if (rows > 0) return null
+            // Provider 已看不到该行即视为已不存在；仍能查到则是明确的拒绝。
+            val exists = runCatching {
+                context.contentResolver.query(uri, arrayOf("_id"), null, null, null)?.use { it.moveToFirst() } == true
+            }.getOrDefault(false)
+            return if (exists) "系统媒体库拒绝删除" else null
+        }
+        val deletedByDocument = runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            .getOrDefault(false)
+        if (deletedByDocument) return null
+        val deletedByResolver = runCatching { context.contentResolver.delete(uri, null, null) > 0 }
+            .getOrDefault(false)
+        if (deletedByResolver) return null
+        val exists = runCatching { DocumentFile.fromSingleUri(context, uri)?.exists() == true }
+            .getOrDefault(false)
+        return if (exists) "文件提供方未允许删除，请重新授权该文件夹的编辑权限" else null
+    }
 
     // ---------- 歌单 CRUD ----------
     suspend fun createPlaylist(name: String): Long {
@@ -416,6 +528,7 @@ class MusicRepository @Inject constructor(
     )
 
     companion object {
+        private const val SQLITE_BATCH = 400
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_LAST_ITEM = "last_item"
         private const val KEY_LAST_POSITION = "last_position"

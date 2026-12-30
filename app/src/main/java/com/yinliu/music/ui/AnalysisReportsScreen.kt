@@ -100,7 +100,6 @@ private enum class ReportRangeMode(val label: String) { RECENT("近半年"), FUL
 internal fun AnalysisReportsContent(vm: MainViewModel, onOpenAiSettings: () -> Unit) {
     val reports by vm.analysisReports.collectAsState()
     val generating by vm.reportGenerating.collectAsState()
-    val reportError by vm.reportError.collectAsState()
     val lastGeneratedId by vm.lastGeneratedReportId.collectAsState()
     val aiConfig by vm.aiConfig.collectAsState()
     val aiLoaded by vm.aiLoaded.collectAsState()
@@ -202,24 +201,6 @@ internal fun AnalysisReportsContent(vm: MainViewModel, onOpenAiSettings: () -> U
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.primary, trackColor = colors.surface.copy(alpha = 0.6f))
                 Spacer(Modifier.height(7.dp))
                 Text("请保持网络可用；离开此页不会中断。成功返回并保存前，不会新增任何报告。", fontSize = 11.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant)
-            }
-        }
-        reportError?.let { error ->
-            Spacer(Modifier.height(9.dp))
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.errorContainer).padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(Icons.Rounded.ErrorOutline, null, tint = colors.onErrorContainer, modifier = Modifier.padding(top = 2.dp).size(19.dp))
-                Spacer(Modifier.width(9.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("这次没有生成新报告", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = colors.onErrorContainer)
-                    Spacer(Modifier.height(2.dp))
-                    Text(error, fontSize = 12.sp, lineHeight = 18.sp, color = colors.onErrorContainer)
-                }
-                IconButton(onClick = { vm.clearReportError() }) {
-                    Icon(Icons.Rounded.Close, "关闭提示", tint = colors.onErrorContainer, modifier = Modifier.size(18.dp))
-                }
             }
         }
         Spacer(Modifier.height(13.dp))
