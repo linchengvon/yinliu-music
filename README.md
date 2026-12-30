@@ -1,4 +1,4 @@
-# 心乐 XINLE · 公开版 1.8.0
+# 心乐 XINLE · 公开版 1.8.1
 
 [![Android CI](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml)
 
@@ -6,9 +6,14 @@
 
 > 本地音乐，由你掌握。**心乐 XINLE** 是一套面向 Android 8.0+ 的本地优先音乐播放器：Jetpack Compose + Material 3、Media3 / ExoPlayer、MediaSessionService、Room 与 Hilt。
 
-本仓库是**心乐 XINLE 公开版 1.8.0** 的源码与构建说明：保留本地曲库管理、播放、歌单与重复队列、听歌历史、月记／年记、可控提示词的区间 AI 报告、音频筛选与白名单，以及用户主动发起的人工智能标签整理。公开版不含在线音频下载器、登录 Cookie、下载后自动识别或只读歌手分析模块。没有广告、第三方分析遥测、账号系统或云同步。
+本仓库是**心乐 XINLE 公开版 1.8.1** 的源码与构建说明：保留本地曲库管理、播放、歌单与重复队列、听歌历史、月记／年记、可控提示词的区间 AI 报告、音频筛选与白名单，以及用户主动发起的人工智能标签整理。公开版不含在线音频下载器、登录 Cookie、下载后自动识别或只读歌手分析模块。没有广告、第三方分析遥测、账号系统或云同步。
 
-## 1.8.0 更新
+## 1.8.1 更新
+
+- **版本同步**：公开版升级到 `1.8.1` / `versionCode 15`，同步联网元数据请求的用户代理版本。继续保留 1.8.0 的本地曲库、音频删除、首条网页查找、无置信度整理与人工优先规则；公开版没有新增网络行为、权限、下载或 Cookie 功能，合并权限仍恰为 8 项。
+- **保留 1.8.0 基线**：本页下方仍保留 1.8.0 的功能说明和历史验收记录；当前发行物与验收以 1.8.1 和 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 为准。
+
+## 1.8.0 更新（基线）
 
 - **本地音乐管理**：曲库页新增「管理／完成」。进入管理后可多选歌曲并全选当前列表，确认后删除选中的本地音频。应用自己管理的文件按可访问边界处理；Android 11+ 上系统共享媒体使用系统删除确认，旧系统若无法获得系统写授权或删除被拒绝，会保留对应曲库记录并逐项提示，不伪报成功。删除成功后同步移出本地曲库、歌单引用与播放队列，若正在播放被删歌曲会停止该项。听歌历史与统计保留。删除音频不可撤销，操作前请确认所选项。
 - **直接联网查找，只取首条**：移除 Apple iTunes／公开音乐目录与多候选排序。开启“联网搜索”且存在可用歌名线索时，直接请求百度公开搜索自然结果；百度失败或无自然结果才回退必应。仅第一次成功查找的第一条自然结果作为唯一网页资料交给用户配置的 AI 提取，不再比较多个网页条目。
@@ -27,10 +32,10 @@
 
 ## 版本、权限与安装
 
-- 显示名 **心乐 / XINLE**；公开版 `applicationId com.yinliu.music.public`，`versionName 1.8.0-public`（基础 `1.8.0`），`versionCode 14`，`minSdk 26`，`targetSdk 35`。
+- 显示名 **心乐 / XINLE**；公开版 `applicationId com.yinliu.music.public`，`versionName 1.8.1-public`（基础 `1.8.1`），`versionCode 15`，`minSdk 26`，`targetSdk 35`。
 - 公开签名包与校验清单通过 [Releases](https://github.com/linchengvon/yinliu-music/releases) 发布；字节数、SHA-256、签名／对齐校验与验收范围以 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 当前版本记录为准。不要在非官方来源安装重签包。
 
-公开版 1.8.0 合并清单恰为 8 项：
+公开版 1.8.1 合并清单恰为 8 项：
 
 | 权限 | 用途 |
 | --- | --- |
