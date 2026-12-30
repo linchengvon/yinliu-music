@@ -11,7 +11,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -60,7 +63,17 @@ class PlaybackService : MediaSessionService() {
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this).build().apply {
+        // 某些外部工具把真正的 MP4/AAC 加上 ID3 前缀并标成 .mp3，默认嗅探会误选 MP3 提取器，
+        // 报 ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED。仅在数据源读取线程识别并跳过这种前缀，
+        // 原文件保持不变；普通本地 MP3/M4A 的位置与长度完全不变。
+        val mediaDataSourceFactory = ResolvingDataSource.Factory(
+            DefaultDataSource.Factory(this),
+            Id3Mp4DataSourceResolver(this)
+        )
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory))
+            .build()
+            .apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
