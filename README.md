@@ -1,14 +1,13 @@
-# 心乐 XINLE · 公开版 1.8.2
+# 心乐 XINLE · 公开版 1.8.3
 
-[![Android CI](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/linchengvon/yinliu-music/actions/workflows/android-ci.yml)
+本仓库是**心乐 XINLE 公开版 1.8.3** 的源码与构建说明：保留本地曲库管理、播放、歌单与重复队列、听歌历史、月记／年记、可控提示词的区间 AI 报告、音频筛选与白名单，以及用户主动发起的人工智能标签整理。完整版的产品能力不包含在本仓库或公开构建中。没有广告、第三方分析遥测、账号系统或云同步。
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+## 1.8.3 更新
 
-> 本地音乐，由你掌握。**心乐 XINLE** 是一套面向 Android 8.0+ 的本地优先音乐播放器：Jetpack Compose + Material 3、Media3 / ExoPlayer、MediaSessionService、Room 与 Hilt。
+- **版本同步**：公开版升级到 `1.8.3` / `versionCode 17`，联网元数据请求 UA 为 `XinleMusic/1.8.3 (Android web metadata lookup)`。
+- **功能与权限不变**：公开版保留 1.8.0 的本地功能、首条网页、人工优先与 1.8.2 的共享本地媒体读取兼容；本次没有新增公开功能、依赖、权限、端点、后台任务或数据收集。合并权限仍恰为 8 项。当前发行物与验收以本版和 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 为准。
 
-本仓库是**心乐 XINLE 公开版 1.8.2** 的源码与构建说明：保留本地曲库管理、播放、歌单与重复队列、听歌历史、月记／年记、可控提示词的区间 AI 报告、音频筛选与白名单，以及用户主动发起的人工智能标签整理。公开版不含在线音频下载器、登录 Cookie、下载后自动识别或只读歌手分析模块。没有广告、第三方分析遥测、账号系统或云同步。
-
-## 1.8.2 更新
+## 1.8.2 历史更新
 
 - **下载音频播放兼容**：部分来源的 `.mp3` 文件实际是 ID3v2 标签后接 MP4/M4A 容器。1.8.2 在播放读取时识别连续 ID3v2 标签，只把读取起点移到标签之后并保持请求字节数不变，让解码器直接读取后面的音频数据；磁盘文件保持原样，不重写、不复制。普通 MP3、普通 MP4、截断或不匹配的前缀保持原有读取路径，不新增存储或网络权限。
 - **版本与身份**：公开版升级到 `1.8.2` / `versionCode 16`，联网元数据请求 UA 为 `XinleMusic/1.8.2 (Android web metadata lookup)`；保留 1.8.0／1.8.1 的本地功能、首条网页、人工优先与权限边界，没有新增网络行为、AI 请求、权限、下载或 Cookie 功能。合并权限仍恰为 8 项。当前发行物与验收以本版和 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 为准。
@@ -37,10 +36,10 @@
 
 ## 版本、权限与安装
 
-- 显示名 **心乐 / XINLE**；公开版 `applicationId com.yinliu.music.public`，`versionName 1.8.2-public`（基础 `1.8.2`），`versionCode 16`，`minSdk 26`，`targetSdk 35`。
+- 显示名 **心乐 / XINLE**；公开版 `applicationId com.yinliu.music.public`，`versionName 1.8.3-public`（基础 `1.8.3`），`versionCode 17`，`minSdk 26`，`targetSdk 35`。
 - 公开签名包与校验清单通过 [Releases](https://github.com/linchengvon/yinliu-music/releases) 发布；字节数、SHA-256、签名／对齐校验与验收范围以 [`docs/QA_REPORT.md`](docs/QA_REPORT.md) 当前版本记录为准。不要在非官方来源安装重签包。
 
-公开版 1.8.2 合并清单恰为 8 项：
+公开版 1.8.3 合并清单恰为 8 项：
 
 | 权限 | 用途 |
 | --- | --- |
