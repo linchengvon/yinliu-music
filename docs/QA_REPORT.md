@@ -1,6 +1,21 @@
 # 心乐 XINLE 公开版 · 验收报告
 
-## 1.8.2 验收（2026-12-30）
+## 1.8.3 验收（2027-01-01）
+
+当前公开版本为 `1.8.3-public`（`versionName 1.8.3-public`、`versionCode 17`，`applicationId com.yinliu.music.public`）。本版仅同步版本号、元数据请求 User-Agent 和相关公开文档；保留 1.8.0 公开功能、1.8.2 本地媒体读取兼容、权限与数据流，不新增用户功能、依赖、权限、联网端点、后台任务或数据收集。
+
+| 项目 | 1.8.3 实测 |
+| --- | --- |
+| 公开签名 APK | `xinle-public-1.8.3.apk`，**15,509,053 字节**，SHA-256 `560e8da841bc8c47721ae01730819113be42c58ce4e82cc76048698ee3960b59` |
+| 校验清单 | `SHA256SUMS-xinle-public-v1.8.3.txt`，89 字节，SHA-256 `10513cb3f3176ae16fa1038d6519f02019f51c78771721be9b7c69ae86c7d437` |
+| 应用标识 | `com.yinliu.music.public` / `1.8.3-public`，`versionCode 17`，`minSdk 26`，`targetSdk 35`，显示名“心乐” |
+| 权限 | 合并及签名 APK 均恰为 8 项，无广泛存储写入权限 |
+| 签名与对齐 | APK Signature Scheme v2 通过；同一发布证书；`zipalign -P 16 -c -v 4` 通过 |
+
+- **自动化**：独立公开源码的 PublicRelease 单测 13 suites / 105 项（104 通过、1 项联网门禁跳过、0 失败）；`lintPublicRelease` 0 Error；`assemblePublicRelease` 成功。源码隔离审计确认不含完整版模块、私有下载协议、凭据或发布签名材料；公开构建、CI 和制品摘要以发布回读补充记录。
+- **验证边界**：最终公开包验证了包身份、合并权限、签名、对齐、字节数和哈希；本版无公开界面改动，未重复声称新的多设备 UI 验证。原始公开清单、历史审计与旧版证据均由 GitHub Actions 独立复验。
+
+## 1.8.2 历史验收（2026-12-30）
 
 当前公开版本为 `1.8.2-public`（`versionName 1.8.2-public`、`versionCode 16`，`applicationId com.yinliu.music.public`）。本版加入共享的本地媒体读取兼容：部分 `.mp3` 实际为 ID3v2 标签后接 MP4/M4A 容器，播放读取时识别标签并平移读取区间，磁盘文件保持原样；同时同步版本号与联网元数据请求用户代理。保留 1.8.0 的公开功能、权限及数据流，公开版不包含在线音频下载、Cookie、目录选择或私有下载后元数据流程。
 

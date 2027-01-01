@@ -280,7 +280,7 @@ class MetadataWebSearchClient(
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", accept)
                 setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7")
-                setRequestProperty("User-Agent", "XinleMusic/1.8.2 (Android web metadata lookup)")
+                setRequestProperty("User-Agent", "XinleMusic/1.8.3 (Android web metadata lookup)")
             }
             val code = connection.responseCode
             if (code !in 200..299) return Fetched(error = "HTTP $code")
